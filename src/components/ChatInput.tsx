@@ -1,30 +1,59 @@
-import { ArrowUp, Square } from "lucide-react";
+import {
+  ArrowUp,
+  FileText,
+  Globe,
+  Image as ImageIcon,
+  Paperclip,
+  Square,
+  X,
+} from "lucide-react";
 import {
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type KeyboardEvent,
-  type ReactNode,
 } from "react";
+import type { ChatAttachment } from "../types/chat.ts";
 
 interface ChatInputProps {
   isStreaming: boolean;
-  onSend: (text: string) => void;
+  enableWebSearch: boolean;
+  onToggleWebSearch: () => void;
+  onSend: (text: string, attachments?: ChatAttachment[]) => void;
   onStop: () => void;
-  /** Reserved extension slot for future attachment/search/model controls. */
-  toolbarSlot?: ReactNode;
 }
 
 const MAX_TEXTAREA_HEIGHT = 180;
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+
+function classifyAttachment(file: File): "image" | "pdf" | "text" {
+  if (file.type.startsWith("image/")) return "image";
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+    return "pdf";
+  }
+  return "text";
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
 export function ChatInput({
   isStreaming,
+  enableWebSearch,
+  onToggleWebSearch,
   onSend,
   onStop,
-  toolbarSlot,
 }: ChatInputProps) {
   const [value, setValue] = useState("");
+  const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+  const [uploadError, setUploadError] = useState("");
+
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -33,11 +62,63 @@ export function ChatInput({
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
   }, [value]);
 
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    setUploadError("");
+    const additions: ChatAttachment[] = [];
+
+    for (const file of files) {
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        setUploadError(`فایل «${file.name}» بیشتر از ۱۰ مگابایت است.`);
+        continue;
+      }
+
+      const type = classifyAttachment(file);
+      const id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      let previewUrl: string | undefined;
+      if (type === "image") {
+        previewUrl = await new Promise<string | undefined>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            resolve(typeof reader.result === "string" ? reader.result : undefined);
+          reader.onerror = () => resolve(undefined);
+          reader.readAsDataURL(file);
+        });
+      }
+
+      additions.push({
+        id,
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        type,
+        size: file.size,
+        previewUrl,
+      });
+    }
+
+    if (additions.length > 0) {
+      setAttachments((prev) => [...prev, ...additions]);
+    }
+  };
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
+  };
+
   const submit = () => {
     const trimmed = value.trim();
     if (!trimmed || isStreaming) return;
-    onSend(trimmed);
+    onSend(trimmed, attachments.length > 0 ? attachments : undefined);
     setValue("");
+    setAttachments([]);
+    setUploadError("");
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
       textareaRef.current.focus();
@@ -61,6 +142,49 @@ export function ChatInput({
     <div className="shrink-0 bg-gradient-to-t from-[#0c0e11] via-[#0c0e11] to-transparent px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
       <div className="mx-auto w-full max-w-3xl">
         <div className="flex flex-col rounded-2xl border border-white/[0.1] bg-[#14171c] p-2.5 transition-colors duration-150 focus-within:border-white/[0.22]">
+          {attachments.length > 0 ? (
+            <div className="mb-2 flex flex-wrap gap-2 border-b border-white/[0.06] pb-2.5">
+              {attachments.map((file) => (
+                <div
+                  key={file.id}
+                  className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#1a1f27] py-1.5 pe-2 ps-2.5 text-xs text-[#e2e8f0]"
+                >
+                  {file.type === "image" && file.previewUrl ? (
+                    <img
+                      src={file.previewUrl}
+                      alt={file.name}
+                      className="h-7 w-7 rounded-md object-cover"
+                    />
+                  ) : file.type === "image" ? (
+                    <ImageIcon className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-4 w-4 shrink-0 text-[#9aa1ad]" aria-hidden="true" />
+                  )}
+
+                  <div className="min-w-0">
+                    <div className="max-w-[150px] truncate font-medium">
+                      {file.name}
+                    </div>
+                    {typeof file.size === "number" ? (
+                      <div dir="ltr" className="text-[10px] text-[#7a8290]">
+                        {formatFileSize(file.size)}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(file.id)}
+                    className="ms-1 cursor-pointer rounded-md p-0.5 text-[#7a8290] hover:bg-white/[0.08] hover:text-white"
+                    aria-label={`حذف ${file.name}`}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
           <div className="flex items-end gap-2.5">
             <textarea
               ref={textareaRef}
@@ -101,18 +225,63 @@ export function ChatInput({
             )}
           </div>
 
-          {toolbarSlot ? (
-            <div className="mt-2 flex items-center gap-2 border-t border-white/[0.06] pt-2">
-              {toolbarSlot}
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,.pdf,.txt,.md,.csv,.json"
+                multiple
+                onChange={(e) => void handleFileChange(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-[#9aa1ad] transition-colors hover:bg-white/[0.06] hover:text-[#f1f5f9]"
+                title="پیوست فایل (PDF، متن، عکس)"
+              >
+                <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>پیوست فایل</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleWebSearch}
+                aria-pressed={enableWebSearch}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  enableWebSearch
+                    ? "border-teal-400/40 bg-teal-500/15 text-teal-200"
+                    : "border-transparent text-[#9aa1ad] hover:bg-white/[0.06] hover:text-[#f1f5f9]"
+                }`}
+                title="فعال/غیرفعال کردن حالت جستجوی وب"
+              >
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>جستجوی وب</span>
+              </button>
             </div>
-          ) : null}
+
+            {attachments.length > 0 || enableWebSearch ? (
+              <span className="text-[11px] text-[#7a8290]">
+                {attachments.length > 0 && enableWebSearch
+                  ? "آماده اتصال فایل و وب به API"
+                  : attachments.length > 0
+                    ? "پیش‌نمایش فایل آماده اتصال به API"
+                    : "حالت جستجوی وب فعال (آماده اتصال به API)"}
+              </span>
+            ) : null}
+          </div>
         </div>
 
-        <div className="mt-2 flex items-center justify-center gap-2 text-[11.5px] text-[#666e7d]">
-          <span>ارسال با Enter</span>
-          <span aria-hidden="true">·</span>
-          <span>خط جدید با Shift+Enter</span>
-        </div>
+        {uploadError ? (
+          <p className="mt-1.5 text-center text-xs text-rose-300">{uploadError}</p>
+        ) : (
+          <div className="mt-2 flex items-center justify-center gap-2 text-[11.5px] text-[#666e7d]">
+            <span>ارسال با Enter</span>
+            <span aria-hidden="true">·</span>
+            <span>خط جدید با Shift+Enter</span>
+          </div>
+        )}
       </div>
     </div>
   );

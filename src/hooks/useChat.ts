@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_CHAT_SETTINGS, STORAGE_KEYS } from "../config/defaults.ts";
 import { resetChatSession, sendChatStream } from "../services/chatService.ts";
 import type { ChatAttachment, ChatMessage, ChatSettings } from "../types/chat.ts";
-import { useResponseTimer } from "./useResponseTimer.ts";
+import {
+  calculateTokensPerSec,
+  estimateTokens,
+  useResponseTimer,
+} from "./useResponseTimer.ts";
 
 function createId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -50,6 +54,15 @@ export function useChat() {
 
   const sessionIdRef = useRef<string>(loadSessionId());
   const abortControllerRef = useRef<AbortController | null>(null);
+  const streamMetaRef = useRef<{
+    sendStartedAt: number;
+    firstTokenAt: number | null;
+    accumulatedText: string;
+  }>({
+    sendStartedAt: 0,
+    firstTokenAt: null,
+    accumulatedText: "",
+  });
   const timer = useResponseTimer();
 
   useEffect(() => {
@@ -57,6 +70,7 @@ export function useChat() {
       const toPersist = messages.map((m) => ({
         ...m,
         isStreaming: false,
+        attachments: m.attachments?.map(({ data: _data, previewUrl: _preview, ...meta }) => meta),
       }));
       window.localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(toPersist));
     } catch {
@@ -64,17 +78,38 @@ export function useChat() {
     }
   }, [messages]);
 
+  const toggleWebSearch = useCallback(() => {
+    setSettings((prev) => ({
+      ...prev,
+      enableWebSearch: !prev.enableWebSearch,
+    }));
+  }, []);
+
   const stopGenerating = useCallback(() => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
     }
     const finalMs = timer.stop();
+    const meta = streamMetaRef.current;
+    const tokenCount = estimateTokens(meta.accumulatedText);
+    const generationMs =
+      meta.firstTokenAt !== null
+        ? Math.max(80, performance.now() - meta.firstTokenAt)
+        : finalMs;
+    const tokensPerSec = calculateTokensPerSec(tokenCount, generationMs);
+
     setIsStreaming(false);
     setMessages((prev) =>
       prev.map((msg) =>
         msg.isStreaming
-          ? { ...msg, isStreaming: false, durationMs: finalMs }
+          ? {
+              ...msg,
+              isStreaming: false,
+              durationMs: finalMs,
+              tokenCount,
+              tokensPerSec,
+            }
           : msg
       )
     );
@@ -90,7 +125,13 @@ export function useChat() {
         role: "user",
         content: text,
         createdAt: Date.now(),
-        attachments,
+        attachments:
+          attachments && attachments.length > 0
+            ? attachments.map(({ previewUrl: _preview, ...rest }) => ({
+                ...rest,
+                previewUrl: _preview,
+              }))
+            : undefined,
       };
 
       const assistantMessageId = createId();
@@ -109,6 +150,12 @@ export function useChat() {
         { role: "user" as const, content: text },
       ];
 
+      streamMetaRef.current = {
+        sendStartedAt: performance.now(),
+        firstTokenAt: null,
+        accumulatedText: "",
+      };
+
       setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
       setIsStreaming(true);
       timer.start();
@@ -121,6 +168,25 @@ export function useChat() {
         if (finalized) return;
         finalized = true;
         const durationMs = timer.stop();
+        const meta = streamMetaRef.current;
+        const finalContent =
+          typeof patch?.content === "string"
+            ? patch.content
+            : meta.accumulatedText;
+        const isError = Boolean(patch?.error);
+        const tokenCount = isError ? 0 : estimateTokens(finalContent);
+        const firstTokenMs =
+          meta.firstTokenAt !== null
+            ? Math.max(1, meta.firstTokenAt - meta.sendStartedAt)
+            : undefined;
+        const generationMs =
+          meta.firstTokenAt !== null
+            ? Math.max(80, durationMs - (firstTokenMs ?? 0))
+            : durationMs;
+        const tokensPerSec = isError
+          ? undefined
+          : calculateTokensPerSec(tokenCount, generationMs);
+
         setIsStreaming(false);
         if (abortControllerRef.current === abortController) {
           abortControllerRef.current = null;
@@ -133,6 +199,9 @@ export function useChat() {
                   ...patch,
                   isStreaming: false,
                   durationMs,
+                  firstTokenMs,
+                  tokenCount: isError ? undefined : tokenCount,
+                  tokensPerSec,
                 }
               : msg
           )
@@ -148,10 +217,29 @@ export function useChat() {
           signal: abortController.signal,
           onEvent: (event) => {
             if (event.type === "delta") {
+              const now = performance.now();
+              if (streamMetaRef.current.firstTokenAt === null) {
+                streamMetaRef.current.firstTokenAt = now;
+              }
+              streamMetaRef.current.accumulatedText += event.text;
+              const liveTokens = estimateTokens(
+                streamMetaRef.current.accumulatedText
+              );
+              const genElapsed = Math.max(
+                80,
+                now - streamMetaRef.current.firstTokenAt
+              );
+              const liveTps = calculateTokensPerSec(liveTokens, genElapsed);
+
               setMessages((prev) =>
                 prev.map((msg) =>
                   msg.id === assistantMessageId
-                    ? { ...msg, content: msg.content + event.text }
+                    ? {
+                        ...msg,
+                        content: streamMetaRef.current.accumulatedText,
+                        tokenCount: liveTokens,
+                        tokensPerSec: liveTps,
+                      }
                     : msg
                 )
               );
@@ -218,6 +306,7 @@ export function useChat() {
     messages,
     settings,
     setSettings,
+    toggleWebSearch,
     isStreaming,
     timer,
     sendMessage,

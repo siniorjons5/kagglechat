@@ -1,6 +1,9 @@
-import { AlertCircle, Check, Copy } from "lucide-react";
+import { AlertCircle, Check, Copy, FileText, Image as ImageIcon } from "lucide-react";
 import { useState } from "react";
-import { formatSeconds } from "../hooks/useResponseTimer.ts";
+import {
+  formatMilliseconds,
+  formatSeconds,
+} from "../hooks/useResponseTimer.ts";
 import type { ChatMessage } from "../types/chat.ts";
 import { MarkdownContent } from "./MarkdownContent.tsx";
 
@@ -25,7 +28,30 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   if (isUser) {
     return (
       <div className="msg-enter flex justify-start">
-        <div className="max-w-[85%] rounded-2xl rounded-tr-md border border-white/[0.08] bg-[#1a1f27] px-4 py-3 text-[15px] leading-[1.8] text-[#f1f5f9] sm:max-w-[78%]">
+        <div className="max-w-[85%] space-y-2 rounded-2xl rounded-tr-md border border-white/[0.08] bg-[#1a1f27] px-4 py-3 text-[15px] leading-[1.8] text-[#f1f5f9] sm:max-w-[78%]">
+          {message.attachments && message.attachments.length > 0 ? (
+            <div className="flex flex-wrap gap-2 pb-1">
+              {message.attachments.map((file) => (
+                <div
+                  key={file.id}
+                  className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111419] px-2.5 py-1.5 text-xs text-[#cbd5e1]"
+                >
+                  {file.type === "image" && file.previewUrl ? (
+                    <img
+                      src={file.previewUrl}
+                      alt={file.name}
+                      className="h-7 w-7 rounded object-cover"
+                    />
+                  ) : file.type === "image" ? (
+                    <ImageIcon className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 text-[#9aa1ad]" aria-hidden="true" />
+                  )}
+                  <span className="max-w-[160px] truncate">{file.name}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         </div>
       </div>
@@ -60,32 +86,55 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           />
         )}
 
-        {!message.isStreaming && message.content ? (
-          <div className="mt-3 flex items-center justify-between gap-3 border-t border-white/[0.05] pt-2 text-[12px] text-[#7a8290]">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-white/[0.05] hover:text-[#e2e8f0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400/60"
-              aria-label="کپی پاسخ"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
-                  <span className="text-teal-300">کپی شد</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>کپی</span>
-                </>
-              )}
-            </button>
+        {message.content ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.05] pt-2 text-[12px] text-[#7a8290]">
+            {!message.isStreaming ? (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-white/[0.05] hover:text-[#e2e8f0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-teal-400/60"
+                aria-label="کپی پاسخ"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-teal-400" aria-hidden="true" />
+                    <span className="text-teal-300">کپی شد</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>کپی</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <span className="text-[11px] text-teal-300/80">در حال استریم...</span>
+            )}
 
-            {typeof message.durationMs === "number" ? (
-              <span dir="ltr" className="font-mono text-[11px] tabular-nums text-[#6b7280]">
-                {formatSeconds(message.durationMs)}
-              </span>
-            ) : null}
+            <div
+              dir="ltr"
+              className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#7a8290]"
+            >
+              {typeof message.tokensPerSec === "number" && message.tokensPerSec > 0 ? (
+                <span title="سرعت تقریبی تولید توکن">
+                  ~{message.tokensPerSec.toFixed(1)} tok/s
+                </span>
+              ) : null}
+
+              {typeof message.durationMs === "number" &&
+              typeof message.tokensPerSec === "number" &&
+              message.tokensPerSec > 0 ? (
+                <span className="text-white/[0.18]" aria-hidden="true">
+                  ·
+                </span>
+              ) : null}
+
+              {typeof message.durationMs === "number" ? (
+                <span title={`زمان کل: ${formatMilliseconds(message.durationMs)}`}>
+                  {formatSeconds(message.durationMs)}
+                </span>
+              ) : null}
+            </div>
           </div>
         ) : null}
       </div>

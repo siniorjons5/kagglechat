@@ -12,6 +12,7 @@ export interface ChatAttachment {
   type: "image" | "pdf" | "text";
   size?: number;
   data?: string;
+  previewUrl?: string;
 }
 
 /**
@@ -32,6 +33,9 @@ export interface ChatMessage {
   content: string;
   createdAt: number;
   durationMs?: number;
+  firstTokenMs?: number;
+  tokenCount?: number;
+  tokensPerSec?: number;
   attachments?: ChatAttachment[];
   error?: boolean;
   isStreaming?: boolean;

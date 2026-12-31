@@ -1,7 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function formatSeconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)}s`;
+  return `${(Math.max(0, ms) / 1000).toFixed(2)}s`;
+}
+
+export function formatMilliseconds(ms: number): string {
+  return `${Math.round(Math.max(0, ms))}ms`;
+}
+
+/**
+ * Estimates token count reasonably across mixed Persian/Arabic and Latin/code text.
+ * Persian subword tokenizers average roughly ~2.4 characters per token,
+ * while Latin/code averages roughly ~4 characters per token.
+ */
+export function estimateTokens(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+
+  let persianChars = 0;
+  let otherChars = 0;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code >= 0x0600 && code <= 0x06ff) {
+      persianChars += 1;
+    } else if (code > 32) {
+      otherChars += 1;
+    }
+  }
+
+  return Math.max(1, Math.round(persianChars / 2.4 + otherChars / 4));
+}
+
+export function calculateTokensPerSec(
+  tokenCount: number,
+  durationMs: number
+): number {
+  if (tokenCount <= 0 || durationMs <= 0) return 0;
+  const seconds = Math.max(0.05, durationMs / 1000);
+  return tokenCount / seconds;
 }
 
 export function useResponseTimer() {
@@ -30,7 +66,7 @@ export function useResponseTimer() {
       if (startTimeRef.current !== null) {
         setElapsedMs(performance.now() - startTimeRef.current);
       }
-    }, 50);
+    }, 25);
   }, [clearTicker]);
 
   const stop = useCallback((): number => {

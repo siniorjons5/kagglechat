@@ -5,9 +5,11 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { createServer as createViteServer } from "vite";
 import { SERVER_PORT } from "./server/config.ts";
+import { enhanceImagePrompt } from "./server/promptEnhancer.ts";
 import { formatGeminiErrorMessage } from "./server/providers/geminiProvider.ts";
 import { getProvider, resetAllProviderSessions } from "./server/providers/index.ts";
 import type { IncomingMessage } from "./server/providers/types.ts";
+import { testServerConnection } from "./server/serverTester.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,6 +29,54 @@ async function startServer() {
       resetAllProviderSessions(sessionId);
     }
     res.json({ ok: true });
+  });
+
+  app.post("/api/servers/test", async (req, res) => {
+    const body = req.body ?? {};
+    const providerType =
+      typeof body.providerType === "string" ? body.providerType.trim() : "ollama";
+    const endpoint =
+      typeof body.endpoint === "string" ? body.endpoint.trim() : "";
+    const category = body.category === "image" ? "image" : "text";
+
+    try {
+      const result = await testServerConnection({
+        providerType,
+        endpoint,
+        category,
+      });
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({
+        ok: false,
+        latencyMs: 0,
+        message: error instanceof Error ? error.message : "خطا در تست اتصال سرور.",
+      });
+    }
+  });
+
+  app.post("/api/prompt/enhance", async (req, res) => {
+    const body = req.body ?? {};
+    const subject =
+      typeof body.subject === "string" ? body.subject.trim() : "";
+    if (!subject) {
+      res.status(400).json({ error: "لطفاً موضوع یا ایده تصویر را وارد کنید." });
+      return;
+    }
+
+    try {
+      const result = await enhanceImagePrompt({
+        subject,
+        style: typeof body.style === "string" ? body.style : undefined,
+        aspectRatio:
+          typeof body.aspectRatio === "string" ? body.aspectRatio : undefined,
+        lighting: typeof body.lighting === "string" ? body.lighting : undefined,
+        quality: typeof body.quality === "string" ? body.quality : undefined,
+      });
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ error: formatGeminiErrorMessage(error) });
+    }
   });
 
   app.post("/api/chat", async (req, res) => {
