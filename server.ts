@@ -1,0 +1,142 @@
+import "dotenv/config";
+import express from "express";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import { createServer as createViteServer } from "vite";
+import { SERVER_PORT } from "./server/config.ts";
+import { formatGeminiErrorMessage } from "./server/providers/geminiProvider.ts";
+import { getProvider, resetAllProviderSessions } from "./server/providers/index.ts";
+import type { IncomingMessage } from "./server/providers/types.ts";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: "15mb" }));
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ ok: true });
+  });
+
+  app.post("/api/chat/reset", (req, res) => {
+    const sessionId =
+      typeof req.body?.sessionId === "string" ? req.body.sessionId.trim() : "";
+    if (sessionId) {
+      resetAllProviderSessions(sessionId);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post("/api/chat", async (req, res) => {
+    const body = req.body ?? {};
+    const sessionId =
+      typeof body.sessionId === "string" && body.sessionId.trim()
+        ? body.sessionId.trim()
+        : "";
+    const providerId =
+      typeof body.provider === "string" ? body.provider.trim() : "gemini";
+    const model = typeof body.model === "string" ? body.model.trim() : undefined;
+    const systemPrompt =
+      typeof body.systemPrompt === "string" ? body.systemPrompt : undefined;
+    const rawMessages: unknown[] = Array.isArray(body.messages) ? body.messages : [];
+
+    const messages: IncomingMessage[] = rawMessages
+      .filter(
+        (m): m is { role: "user" | "assistant"; content: string } =>
+          Boolean(m) &&
+          typeof m === "object" &&
+          ((m as { role?: unknown }).role === "user" ||
+            (m as { role?: unknown }).role === "assistant") &&
+          typeof (m as { content?: unknown }).content === "string" &&
+          (m as { content: string }).content.trim().length > 0
+      )
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    if (!sessionId) {
+      res.status(400).json({ error: "شناسه گفتگو نامعتبر است." });
+      return;
+    }
+
+    if (messages.length === 0) {
+      res.status(400).json({ error: "هیچ پیامی برای ارسال وجود ندارد." });
+      return;
+    }
+
+    // Set Server-Sent Events headers for real-time token streaming
+    res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders?.();
+
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded && !abortController.signal.aborted) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    try {
+      const provider = getProvider(providerId);
+      await provider.streamChat({
+        sessionId,
+        messages,
+        model,
+        systemPrompt,
+        enableWebSearch: Boolean(body.enableWebSearch),
+        localEndpoint:
+          typeof body.localEndpoint === "string" ? body.localEndpoint : undefined,
+        attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
+        signal: abortController.signal,
+        onDelta: (text) => {
+          writeEvent({ type: "delta", text });
+        },
+      });
+
+      writeEvent({ type: "done" });
+    } catch (error) {
+      if (!abortController.signal.aborted) {
+        const message = formatGeminiErrorMessage(error);
+        writeEvent({ type: "error", message });
+      }
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
+  const isProd = process.env.NODE_ENV === "production";
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, "dist");
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+      app.get("*", (_req, res) => {
+        res.sendFile(path.join(distPath, "index.html"));
+      });
+    }
+  }
+
+  app.listen(SERVER_PORT, "0.0.0.0", () => {
+    console.log(`Server listening on http://localhost:${SERVER_PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});

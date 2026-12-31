@@ -1,0 +1,6 @@
+{
+  "name": "گفتگو | دستیار هوش مصنوعی فارسی",
+  "description": "رابط کاربری چت مدرن، مینیمال و راست‌به‌چپ با پاسخ‌دهی زنده و استریم لحظه‌ای.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
