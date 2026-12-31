@@ -6,6 +6,10 @@ import type {
   ServerProfile,
   ServerProviderType,
 } from "../types/workspace.ts";
+import {
+  normalizeBaseUrl,
+  testExternalServerDirect,
+} from "../utils/endpointClient.ts";
 
 function createServerId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -97,11 +101,17 @@ export function useServers() {
   );
 
   const addServer = useCallback((input: ServerFormInput) => {
+    const cleanEndpoint =
+      input.providerType === "gemini"
+        ? input.endpoint.trim()
+        : normalizeBaseUrl(input.endpoint);
+    const cleanModel = input.model.trim();
     const next: ServerProfile = {
       id: createServerId(),
       name: input.name.trim(),
-      endpoint: input.endpoint.trim(),
-      model: input.model.trim(),
+      endpoint: cleanEndpoint,
+      model: cleanModel,
+      activeModel: cleanModel || undefined,
       category: input.category,
       providerType: input.providerType,
       status: "idle",
@@ -115,19 +125,26 @@ export function useServers() {
   }, []);
 
   const updateServer = useCallback((id: string, input: ServerFormInput) => {
+    const cleanEndpoint =
+      input.providerType === "gemini"
+        ? input.endpoint.trim()
+        : normalizeBaseUrl(input.endpoint);
+    const cleanModel = input.model.trim();
     setServers((prev) =>
       prev.map((server) =>
         server.id === id
           ? {
               ...server,
               name: input.name.trim(),
-              endpoint: input.endpoint.trim(),
-              model: input.model.trim(),
+              endpoint: cleanEndpoint,
+              model: cleanModel,
+              activeModel: cleanModel || undefined,
               category: input.category,
               providerType: input.providerType,
               status: "idle",
               lastMessage: undefined,
               lastLatencyMs: undefined,
+              detectedModels: undefined,
             }
           : server
       )
@@ -173,6 +190,69 @@ export function useServers() {
         )
       );
 
+      // External Ollama / OpenAI-compatible / ComfyUI servers are probed directly
+      // so standalone Electron (.exe on file://) and browser sessions both work
+      // without requiring a local backend proxy.
+      if (server.providerType !== "gemini") {
+        try {
+          const result = await testExternalServerDirect({
+            endpoint: server.endpoint,
+            category: server.category,
+            providerType: server.providerType,
+          });
+
+          setServers((prev) =>
+            prev.map((s) =>
+              s.id === id
+                ? {
+                    ...s,
+                    endpoint: result.baseUrl || s.endpoint,
+                    model: result.activeModel || s.model,
+                    activeModel: result.activeModel || s.activeModel || s.model || undefined,
+                    status: result.ok ? "online" : "error",
+                    lastLatencyMs: result.latencyMs,
+                    lastCheckedAt: Date.now(),
+                    lastMessage: result.message,
+                    detectedModels: result.detectedModels,
+                  }
+                : s
+            )
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          setServers((prev) =>
+            prev.map((s) =>
+              s.id === id
+                ? {
+                    ...s,
+                    status: "error",
+                    lastCheckedAt: Date.now(),
+                    lastMessage: `خطا در تست اتصال: ${message}`,
+                  }
+                : s
+            )
+          );
+        }
+        return;
+      }
+
+      if (window.location.protocol === "file:") {
+        setServers((prev) =>
+          prev.map((s) =>
+            s.id === id
+              ? {
+                  ...s,
+                  status: "error",
+                  lastCheckedAt: Date.now(),
+                  lastMessage:
+                    "سرویس داخلی Gemini نیازمند سرور بک‌اند Node.js است. در نسخه ویندوز (.exe)، سرور Ollama / OpenAI خود را اضافه و فعال کنید.",
+                }
+              : s
+          )
+        );
+        return;
+      }
+
       try {
         const response = await fetch("/api/servers/test", {
           method: "POST",
@@ -183,28 +263,45 @@ export function useServers() {
             category: server.category,
           }),
         });
-        const data = (await response.json()) as {
-          ok: boolean;
+        const rawText = await response.text();
+        let data: {
+          ok?: boolean;
           latencyMs?: number;
           message?: string;
+          activeModel?: string;
           detectedModels?: string[];
-        };
+        } = {};
+        try {
+          data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+          data = {
+            ok: false,
+            message: `HTTP ${response.status}: ${rawText.slice(0, 300)}`,
+          };
+        }
 
         setServers((prev) =>
           prev.map((s) =>
             s.id === id
               ? {
                   ...s,
-                  status: data.ok ? "online" : "error",
+                  model: data.activeModel || s.model,
+                  activeModel: data.activeModel || s.activeModel || s.model || undefined,
+                  status: response.ok && data.ok ? "online" : "error",
                   lastLatencyMs: data.latencyMs,
                   lastCheckedAt: Date.now(),
-                  lastMessage: data.message || (data.ok ? "متصل" : "خطا در اتصال"),
+                  lastMessage:
+                    data.message ||
+                    (response.ok && data.ok
+                      ? "متصل"
+                      : `HTTP ${response.status} ${response.statusText}`),
                   detectedModels: data.detectedModels,
                 }
               : s
           )
         );
-      } catch {
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
         setServers((prev) =>
           prev.map((s) =>
             s.id === id
@@ -212,7 +309,7 @@ export function useServers() {
                   ...s,
                   status: "error",
                   lastCheckedAt: Date.now(),
-                  lastMessage: "خطا در ارسال درخواست تست اتصال به سرور.",
+                  lastMessage: `خطا در ارسال درخواست تست اتصال: ${message}`,
                 }
               : s
           )

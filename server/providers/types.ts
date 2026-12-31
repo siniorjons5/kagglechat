@@ -11,16 +11,31 @@ export interface IncomingAttachment {
   data?: string;
 }
 
+export interface SourceCitation {
+  url: string;
+  title?: string;
+}
+
+export interface OllamaCompatibleOptions {
+  num_predict?: number;
+  temperature?: number;
+}
+
 export interface StreamChatRequest {
   sessionId: string;
   messages: IncomingMessage[];
   model?: string;
   systemPrompt?: string;
+  maxOutputTokens?: number;
+  temperature?: number;
+  useWebSearch?: boolean;
   enableWebSearch?: boolean;
   localEndpoint?: string;
+  ollamaOptions?: OllamaCompatibleOptions;
   attachments?: IncomingAttachment[];
   signal: AbortSignal;
   onDelta: (text: string) => void;
+  onSources?: (sources: SourceCitation[]) => void;
 }
 
 export interface ChatProvider {

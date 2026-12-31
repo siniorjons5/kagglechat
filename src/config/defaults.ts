@@ -1,4 +1,9 @@
-import type { ChatSettings } from "../types/chat.ts";
+import type {
+  ChatSettings,
+  ContextWindowLimit,
+  PerChatSettings,
+  TonePresetId,
+} from "../types/chat.ts";
 import type { CodeSnippet, ServerProfile } from "../types/workspace.ts";
 
 export const APP_TITLE = "گفتگو";
@@ -7,6 +12,8 @@ export const STORAGE_KEYS = {
   messages: "farsi_chat_messages_v1",
   sessionId: "farsi_chat_session_v1",
   settings: "farsi_chat_settings_v1",
+  perChatSettings: "farsi_chat_per_chat_settings_v1",
+  globalMemory: "farsi_chat_global_memory_v1",
   servers: "farsi_chat_servers_v1",
   activeServers: "farsi_chat_active_servers_v1",
   snippets: "farsi_chat_snippets_v1",
@@ -19,6 +26,80 @@ export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
   enableWebSearch: false,
   localEndpoint: "",
 };
+
+export const DEFAULT_PER_CHAT_SETTINGS: PerChatSettings = {
+  maxOutputTokens: 2048,
+  useWebSearch: false,
+  tonePreset: "professional",
+  customToneInstruction: "",
+  perChatMemory: "",
+  contextWindowLimit: 20,
+  maxContextTokens: 0,
+  disableGlobalMemory: false,
+  temperature: 0.7,
+};
+
+export interface TonePresetOption {
+  id: TonePresetId;
+  label: string;
+  description: string;
+  instruction: string;
+}
+
+export const TONE_PRESETS: TonePresetOption[] = [
+  {
+    id: "professional",
+    label: "حرفه‌ای و رسمی",
+    description: "ادبی، ساختاریافته و مناسب امور کاری",
+    instruction:
+      "با لحنی حرفه‌ای، رسمی، دقیق و ساختاریافته به زبان فارسی معیار پاسخ بده. از قالب‌بندی تمیز Markdown استفاده کن.",
+  },
+  {
+    id: "friendly",
+    label: "صمیمی و محاوره‌ای",
+    description: "روان، گرم و نزدیک به گفتگوی روزمره",
+    instruction:
+      "با لحنی صمیمی، روان، محاوره‌ای و قابل‌فهم پاسخ بده تا گفتگو طبیعی و دوستانه باشد.",
+  },
+  {
+    id: "concise",
+    label: "کوتاه، سریع و مستقیم",
+    description: "خلاصه و بدون مقدمه‌چینی اضافی",
+    instruction:
+      "بسیار کوتاه، مستقیم و بدون مقدمه‌چینی پاسخ بده. فقط نکات کلیدی و پاسخ نهایی را بنویس.",
+  },
+  {
+    id: "technical",
+    label: "فنی و دقیق",
+    description: "مناسب برنامه‌نویسی، معماری و مهندسی",
+    instruction:
+      "با لحنی فنی، دقیق و مهندسی پاسخ بده. اصطلاحات تخصصی را درست به‌کار ببر و در صورت نیاز کد، فرمول یا تحلیل فنی دقیق ارائه کن.",
+  },
+  {
+    id: "educational",
+    label: "آموزشی و قدم‌به‌قدم",
+    description: "ساده‌سازی شده با مثال و ترتیب گام‌ها",
+    instruction:
+      "به‌صورت آموزشی و قدم‌به‌قدم توضیح بده. مفاهیم پیچیده را ساده کن و برای هر مرحله مثال روشن بیاور.",
+  },
+];
+
+export const CONTEXT_WINDOW_OPTIONS: Array<{
+  value: ContextWindowLimit;
+  label: string;
+}> = [
+  { value: 5, label: "۵ پیام آخر" },
+  { value: 10, label: "۱۰ پیام آخر" },
+  { value: 20, label: "۲۰ پیام آخر" },
+  { value: 50, label: "۵۰ پیام آخر" },
+  { value: "all", label: "همه پیام‌ها" },
+];
+
+export const GLOBAL_MEMORY_EXAMPLES: string[] = [
+  "همیشه پاسخ‌ها را به زبان فارسی روان و با اصطلاحات فنی انگلیسی در پرانتز بنویس.",
+  "من توسعه‌دهنده وب هستم؛ در پاسخ‌های برنامه‌نویسی از TypeScript و مثال‌های عملی استفاده کن.",
+  "از مقدمه‌چینی طولانی پرهیز کن و اگر کد می‌نویسی کامل و آماده اجرا باشد.",
+];
 
 export interface StarterPrompt {
   title: string;

@@ -1,4 +1,5 @@
 import {
+  Brain,
   Code2,
   Image as ImageIcon,
   MessageSquare,
@@ -23,6 +24,7 @@ const NAV_ITEMS: Array<{
   icon: typeof MessageSquare;
 }> = [
   { id: "chat", label: "گفتگوی زنده", icon: MessageSquare },
+  { id: "memory", label: "حافظه کلی", icon: Brain },
   { id: "image-prompt", label: "پرامپت عکس", icon: ImageIcon },
   { id: "servers", label: "سرورها و اکانت‌ها", icon: Server },
   { id: "snippets", label: "کدهای پایتون", icon: Code2 },

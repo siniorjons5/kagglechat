@@ -1,4 +1,4 @@
-export type AppView = "chat" | "image-prompt" | "servers" | "snippets";
+export type AppView = "chat" | "image-prompt" | "memory" | "servers" | "snippets";
 
 export type ServerCategory = "text" | "image";
 
@@ -15,6 +15,7 @@ export interface ServerProfile {
   name: string;
   endpoint: string;
   model: string;
+  activeModel?: string;
   category: ServerCategory;
   providerType: ServerProviderType;
   status: ServerConnectionStatus;

@@ -1,4 +1,11 @@
-import { AlertCircle, Check, Copy, FileText, Image as ImageIcon } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+} from "lucide-react";
 import { useState } from "react";
 import {
   formatMilliseconds,
@@ -85,6 +92,38 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             isStreaming={message.isStreaming}
           />
         )}
+
+        {!message.isStreaming && message.sources && message.sources.length > 0 ? (
+          <div className="mt-3 border-t border-white/[0.05] pt-2.5">
+            <span className="mb-1.5 block text-[11px] font-medium text-[#8b93a1]">
+              منابع وب
+            </span>
+            <div className="flex flex-wrap gap-x-3 gap-y-1">
+              {message.sources.map((src) => {
+                let hostname = src.url;
+                try {
+                  hostname = new URL(src.url).hostname.replace(/^www\./, "");
+                } catch {
+                  // keep raw url
+                }
+                return (
+                  <a
+                    key={src.url}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11.5px] text-teal-300/90 transition-colors hover:text-teal-200 hover:underline"
+                  >
+                    <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span className="max-w-[200px] truncate">
+                      {src.title || hostname}
+                    </span>
+                  </a>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
 
         {message.content ? (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.05] pt-2 text-[12px] text-[#7a8290]">

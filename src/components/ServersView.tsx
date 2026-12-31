@@ -159,11 +159,11 @@ export function ServersView({
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#8b93a1]">
                 <span>{PROVIDER_LABELS[server.providerType]}</span>
-                {server.model ? (
+                {(server.activeModel || server.model) ? (
                   <>
                     <span aria-hidden="true">·</span>
                     <span dir="ltr" className="font-mono text-[#cbd5e1]">
-                      {server.model}
+                      {server.activeModel || server.model}
                     </span>
                   </>
                 ) : null}
@@ -204,24 +204,27 @@ export function ServersView({
             {server.endpoint}
           </div>
 
-          <div className="flex min-h-[20px] items-center justify-between gap-2 text-xs">
-            <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex min-h-[20px] items-start justify-between gap-2 text-xs">
+            <div className="flex min-w-0 items-start gap-1.5">
               {server.status === "testing" ? (
                 <>
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-teal-300" aria-hidden="true" />
-                  <span className="truncate text-teal-300">در حال تست...</span>
+                  <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-teal-300" aria-hidden="true" />
+                  <span className="text-teal-300">در حال تست...</span>
                 </>
               ) : server.status === "online" ? (
                 <>
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-                  <span className="truncate text-emerald-300">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                  <span className="whitespace-pre-wrap break-words leading-5 text-emerald-300">
                     {server.lastMessage || "متصل"}
                   </span>
                 </>
               ) : server.status === "error" ? (
                 <>
-                  <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" aria-hidden="true" />
-                  <span className="truncate text-rose-300">
+                  <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" aria-hidden="true" />
+                  <span
+                    dir="auto"
+                    className="whitespace-pre-wrap break-all leading-5 text-rose-300"
+                  >
                     {server.lastMessage || "خطا در اتصال"}
                   </span>
                 </>
@@ -231,7 +234,7 @@ export function ServersView({
             </div>
 
             {typeof server.lastLatencyMs === "number" ? (
-              <span dir="ltr" className="shrink-0 font-mono text-[11px] tabular-nums text-[#8b93a1]">
+              <span dir="ltr" className="mt-0.5 shrink-0 font-mono text-[11px] tabular-nums text-[#8b93a1]">
                 {server.lastLatencyMs}ms
               </span>
             ) : null}

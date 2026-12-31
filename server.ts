@@ -134,6 +134,25 @@ async function startServer() {
       }
     };
 
+    const maxOutputTokens =
+      typeof body.maxOutputTokens === "number"
+        ? body.maxOutputTokens
+        : typeof body.max_output_tokens === "number"
+          ? body.max_output_tokens
+          : undefined;
+    const temperature =
+      typeof body.temperature === "number"
+        ? Math.min(2, Math.max(0, body.temperature))
+        : undefined;
+    const useWebSearch = Boolean(body.useWebSearch || body.enableWebSearch);
+    const ollamaOptions = {
+      num_predict:
+        typeof body.num_predict === "number"
+          ? body.num_predict
+          : maxOutputTokens,
+      temperature,
+    };
+
     try {
       const provider = getProvider(providerId);
       await provider.streamChat({
@@ -141,13 +160,20 @@ async function startServer() {
         messages,
         model,
         systemPrompt,
-        enableWebSearch: Boolean(body.enableWebSearch),
+        maxOutputTokens,
+        temperature,
+        useWebSearch,
+        enableWebSearch: useWebSearch,
+        ollamaOptions,
         localEndpoint:
           typeof body.localEndpoint === "string" ? body.localEndpoint : undefined,
         attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
         signal: abortController.signal,
         onDelta: (text) => {
           writeEvent({ type: "delta", text });
+        },
+        onSources: (sources) => {
+          writeEvent({ type: "sources", sources });
         },
       });
 

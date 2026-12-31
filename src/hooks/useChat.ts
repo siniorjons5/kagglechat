@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DEFAULT_CHAT_SETTINGS, STORAGE_KEYS } from "../config/defaults.ts";
 import { resetChatSession, sendChatStream } from "../services/chatService.ts";
-import type { ChatAttachment, ChatMessage, ChatSettings } from "../types/chat.ts";
+import type {
+  ChatAttachment,
+  ChatMessage,
+  ChatSettings,
+  GlobalMemoryItem,
+  PerChatSettings,
+} from "../types/chat.ts";
+import type { ServerProfile } from "../types/workspace.ts";
+import {
+  composeSystemInstruction,
+  sliceMessagesForContext,
+} from "../utils/promptBuilder.ts";
 import {
   calculateTokensPerSec,
   estimateTokens,
@@ -47,12 +58,22 @@ function loadMessages(): ChatMessage[] {
   }
 }
 
+export interface SendMessageOptions {
+  attachments?: ChatAttachment[];
+  globalMemory: GlobalMemoryItem[];
+  perChatSettings: PerChatSettings;
+  activeServer?: ServerProfile | null;
+}
+
 export function useChat() {
   const [messages, setMessages] = useState<ChatMessage[]>(() => loadMessages());
   const [settings, setSettings] = useState<ChatSettings>(DEFAULT_CHAT_SETTINGS);
+  const [sessionId, setSessionId] = useState<string>(() => loadSessionId());
   const [isStreaming, setIsStreaming] = useState(false);
 
-  const sessionIdRef = useRef<string>(loadSessionId());
+  const sessionIdRef = useRef<string>(sessionId);
+  sessionIdRef.current = sessionId;
+
   const abortControllerRef = useRef<AbortController | null>(null);
   const streamMetaRef = useRef<{
     sendStartedAt: number;
@@ -70,20 +91,15 @@ export function useChat() {
       const toPersist = messages.map((m) => ({
         ...m,
         isStreaming: false,
-        attachments: m.attachments?.map(({ data: _data, previewUrl: _preview, ...meta }) => meta),
+        attachments: m.attachments?.map(
+          ({ data: _data, previewUrl: _preview, ...meta }) => meta
+        ),
       }));
       window.localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(toPersist));
     } catch {
       // Ignore storage quota errors cleanly.
     }
   }, [messages]);
-
-  const toggleWebSearch = useCallback(() => {
-    setSettings((prev) => ({
-      ...prev,
-      enableWebSearch: !prev.enableWebSearch,
-    }));
-  }, []);
 
   const stopGenerating = useCallback(() => {
     if (abortControllerRef.current) {
@@ -116,7 +132,7 @@ export function useChat() {
   }, [timer]);
 
   const sendMessage = useCallback(
-    async (rawText: string, attachments?: ChatAttachment[]) => {
+    async (rawText: string, options: SendMessageOptions) => {
       const text = rawText.trim();
       if (!text || isStreaming) return;
 
@@ -126,11 +142,8 @@ export function useChat() {
         content: text,
         createdAt: Date.now(),
         attachments:
-          attachments && attachments.length > 0
-            ? attachments.map(({ previewUrl: _preview, ...rest }) => ({
-                ...rest,
-                previewUrl: _preview,
-              }))
+          options.attachments && options.attachments.length > 0
+            ? options.attachments
             : undefined,
       };
 
@@ -143,12 +156,19 @@ export function useChat() {
         isStreaming: true,
       };
 
-      const historyPayload = [
-        ...messages
-          .filter((m) => !m.error && m.content.trim().length > 0)
-          .map((m) => ({ role: m.role, content: m.content })),
-        { role: "user" as const, content: text },
-      ];
+      // Slice message history according to per-chat context window limits while
+      // keeping the full conversation visible on screen.
+      const contextSlice = sliceMessagesForContext(
+        [...messages, userMessage],
+        options.perChatSettings
+      );
+
+      // Strict systemInstruction order:
+      // [Active Global Memory] + [Per-Chat Memory] + [Tone & Custom Instruction]
+      const systemPrompt = composeSystemInstruction({
+        globalMemory: options.globalMemory,
+        perChatSettings: options.perChatSettings,
+      });
 
       streamMetaRef.current = {
         sendStartedAt: performance.now(),
@@ -211,9 +231,17 @@ export function useChat() {
       try {
         await sendChatStream({
           sessionId: sessionIdRef.current,
-          messages: historyPayload,
-          settings,
-          attachments,
+          messages: contextSlice.messages,
+          settings: {
+            ...settings,
+            enableWebSearch: options.perChatSettings.useWebSearch,
+          },
+          activeServer: options.activeServer,
+          systemPrompt,
+          maxOutputTokens: options.perChatSettings.maxOutputTokens,
+          temperature: options.perChatSettings.temperature,
+          useWebSearch: options.perChatSettings.useWebSearch,
+          attachments: options.attachments,
           signal: abortController.signal,
           onEvent: (event) => {
             if (event.type === "delta") {
@@ -240,6 +268,14 @@ export function useChat() {
                         tokenCount: liveTokens,
                         tokensPerSec: liveTps,
                       }
+                    : msg
+                )
+              );
+            } else if (event.type === "sources") {
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantMessageId
+                    ? { ...msg, sources: event.sources }
                     : msg
                 )
               );
@@ -281,6 +317,7 @@ export function useChat() {
     const oldSessionId = sessionIdRef.current;
     const newSessionId = createId();
     sessionIdRef.current = newSessionId;
+    setSessionId(newSessionId);
     try {
       window.localStorage.setItem(STORAGE_KEYS.sessionId, newSessionId);
       window.localStorage.removeItem(STORAGE_KEYS.messages);
@@ -303,10 +340,10 @@ export function useChat() {
   }, []);
 
   return {
+    sessionId,
     messages,
     settings,
     setSettings,
-    toggleWebSearch,
     isStreaming,
     timer,
     sendMessage,

@@ -1,54 +1,81 @@
 import { DEFAULT_GEMINI_MODEL, DEFAULT_SYSTEM_INSTRUCTION } from "../config.ts";
 import { getGeminiClient } from "../gemini.ts";
-import type { ChatProvider, IncomingMessage, StreamChatRequest } from "./types.ts";
+import type {
+  ChatProvider,
+  IncomingMessage,
+  SourceCitation,
+  StreamChatRequest,
+} from "./types.ts";
 
-// Keeps session -> latest Gemini interaction ID strictly on the server.
-// Bounded in size so long-lived processes cannot grow memory unboundedly.
-const MAX_SESSIONS = 200;
-const sessionInteractionIds = new Map<string, string>();
-
-function setSessionInteractionId(sessionId: string, interactionId: string): void {
-  if (!sessionId || !interactionId) return;
-  if (sessionInteractionIds.size >= MAX_SESSIONS && !sessionInteractionIds.has(sessionId)) {
-    const oldestKey = sessionInteractionIds.keys().next().value;
-    if (oldestKey) {
-      sessionInteractionIds.delete(oldestKey);
-    }
-  }
-  sessionInteractionIds.set(sessionId, interactionId);
+function clampMaxOutputTokens(value?: number): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  return Math.min(8192, Math.max(256, Math.round(value)));
 }
 
-function buildFallbackTranscript(messages: IncomingMessage[]): string {
-  const recent = messages.slice(-24);
-  if (recent.length <= 1) {
-    return recent[0]?.content ?? "";
+function isSafeHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
   }
-  const history = recent.slice(0, -1);
-  const latest = recent[recent.length - 1];
+}
+
+function buildConversationInput(messages: IncomingMessage[]): string {
+  if (messages.length <= 1) {
+    return messages[0]?.content ?? "";
+  }
+  const history = messages.slice(0, -1);
+  const latest = messages[messages.length - 1];
   const formattedHistory = history
     .map((m) => `${m.role === "user" ? "کاربر" : "دستیار"}: ${m.content}`)
     .join("\n\n");
 
   return [
-    "تاریخچه گفتگوی قبلی برای حفظ زمینه:",
+    "تاریخچه گفتگوی اخیر برای حفظ زمینه:",
     formattedHistory,
     "---",
     `پیام جدید کاربر:\n${latest.content}`,
   ].join("\n\n");
 }
 
-function isExpiredOrInvalidSessionError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const status = (error as { status?: number; statusCode?: number }).status
-    ?? (error as { status?: number; statusCode?: number }).statusCode;
-  const message = String((error as { message?: string }).message ?? "").toLowerCase();
-  return (
-    status === 404 ||
-    (status === 400 &&
-      (message.includes("previous_interaction") ||
-        message.includes("interaction") ||
-        message.includes("not found")))
-  );
+function extractUrlCitations(interaction: unknown): SourceCitation[] {
+  if (!interaction || typeof interaction !== "object") return [];
+  const steps = (interaction as { steps?: unknown[] }).steps;
+  if (!Array.isArray(steps)) return [];
+
+  const byUrl = new Map<string, SourceCitation>();
+  for (const step of steps) {
+    if (!step || typeof step !== "object") continue;
+    const stepObj = step as { type?: string; content?: unknown[] };
+    if (stepObj.type !== "model_output" || !Array.isArray(stepObj.content)) {
+      continue;
+    }
+    for (const block of stepObj.content) {
+      if (!block || typeof block !== "object") continue;
+      const blockObj = block as { type?: string; annotations?: unknown[] };
+      if (blockObj.type !== "text" || !Array.isArray(blockObj.annotations)) {
+        continue;
+      }
+      for (const ann of blockObj.annotations) {
+        if (!ann || typeof ann !== "object") continue;
+        const annObj = ann as { type?: string; url?: string; title?: string };
+        if (
+          annObj.type === "url_citation" &&
+          typeof annObj.url === "string" &&
+          isSafeHttpUrl(annObj.url) &&
+          !byUrl.has(annObj.url)
+        ) {
+          byUrl.set(annObj.url, {
+            url: annObj.url,
+            title: typeof annObj.title === "string" ? annObj.title : undefined,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(byUrl.values()).slice(0, 8);
 }
 
 export function formatGeminiErrorMessage(error: unknown): string {
@@ -81,52 +108,6 @@ export function formatGeminiErrorMessage(error: unknown): string {
   return rawMessage || "خطا در دریافت پاسخ از مدل.";
 }
 
-async function runInteractionStream(params: {
-  model: string;
-  input: string;
-  systemInstruction: string;
-  previousInteractionId?: string;
-  store?: boolean;
-  sessionId: string;
-  signal: AbortSignal;
-  onDelta: (text: string) => void;
-}): Promise<boolean> {
-  const ai = getGeminiClient();
-  const stream = await ai.interactions.create({
-    model: params.model,
-    input: params.input,
-    system_instruction: params.systemInstruction,
-    previous_interaction_id: params.previousInteractionId,
-    stream: true,
-    store: params.store,
-  });
-
-  let emittedAnyText = false;
-
-  for await (const event of stream) {
-    if (params.signal.aborted) {
-      break;
-    }
-
-    if (
-      (event.event_type === "interaction.created" ||
-        event.event_type === "interaction.completed") &&
-      event.interaction?.id
-    ) {
-      setSessionInteractionId(params.sessionId, event.interaction.id);
-    } else if (
-      event.event_type === "step.delta" &&
-      event.delta?.type === "text" &&
-      event.delta.text
-    ) {
-      emittedAnyText = true;
-      params.onDelta(event.delta.text);
-    }
-  }
-
-  return emittedAnyText;
-}
-
 export const geminiProvider: ChatProvider = {
   id: "gemini",
 
@@ -139,50 +120,55 @@ export const geminiProvider: ChatProvider = {
       throw new Error("متن پیام نمی‌تواند خالی باشد.");
     }
 
-    const previousInteractionId = sessionInteractionIds.get(request.sessionId);
-    const hasPriorHistory = request.messages.length > 1;
+    const ai = getGeminiClient();
+    const inputText = buildConversationInput(request.messages);
+    const maxOutputTokens = clampMaxOutputTokens(request.maxOutputTokens);
+    const useWebSearch = Boolean(request.useWebSearch || request.enableWebSearch);
 
-    if (previousInteractionId) {
-      try {
-        await runInteractionStream({
-          model,
-          input: lastMessage.content,
-          systemInstruction,
-          previousInteractionId,
-          sessionId: request.sessionId,
-          signal: request.signal,
-          onDelta: request.onDelta,
-        });
-        return;
-      } catch (err) {
-        if (request.signal.aborted) return;
-        if (!isExpiredOrInvalidSessionError(err)) {
-          throw err;
-        }
-        // Previous interaction expired or invalidated; clear and fall back cleanly.
-        sessionInteractionIds.delete(request.sessionId);
-      }
-    }
+    // Note: Sampling parameters like temperature are omitted on gemini-helium
+    // per SDK guidance, while still accepted by the request contract for
+    // Ollama / OpenAI-compatible backends.
+    const generationConfig =
+      maxOutputTokens !== undefined
+        ? { max_output_tokens: maxOutputTokens }
+        : undefined;
 
-    // Turn 1 or fallback after server restart / TTL expiry
-    const inputText = hasPriorHistory
-      ? buildFallbackTranscript(request.messages)
-      : lastMessage.content;
+    const tools = useWebSearch ? [{ type: "google_search" as const }] : undefined;
 
-    await runInteractionStream({
+    // Using store: false with the exact sliced message history ensures per-chat
+    // context limits, global memory edits, per-chat notes, and tone changes
+    // apply immediately on every single turn.
+    const stream = await ai.interactions.create({
       model,
       input: inputText,
-      systemInstruction,
-      store: true,
-      sessionId: request.sessionId,
-      signal: request.signal,
-      onDelta: request.onDelta,
+      system_instruction: systemInstruction,
+      generation_config: generationConfig,
+      tools,
+      stream: true,
+      store: false,
     });
+
+    for await (const event of stream) {
+      if (request.signal.aborted) {
+        break;
+      }
+
+      if (
+        event.event_type === "step.delta" &&
+        event.delta?.type === "text" &&
+        event.delta.text
+      ) {
+        request.onDelta(event.delta.text);
+      } else if (event.event_type === "interaction.completed" && useWebSearch) {
+        const sources = extractUrlCitations(event.interaction);
+        if (sources.length > 0 && request.onSources) {
+          request.onSources(sources);
+        }
+      }
+    }
   },
 
-  resetSession(sessionId: string): void {
-    if (sessionId) {
-      sessionInteractionIds.delete(sessionId);
-    }
+  resetSession(_sessionId: string): void {
+    // Stateless context-sliced mode needs no server session cleanup.
   },
 };

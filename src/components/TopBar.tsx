@@ -1,4 +1,11 @@
-import { Image as ImageIcon, Menu, MessageSquare, SquarePen, Timer } from "lucide-react";
+import {
+  Image as ImageIcon,
+  Menu,
+  MessageSquare,
+  SlidersHorizontal,
+  SquarePen,
+  Timer,
+} from "lucide-react";
 import { formatMilliseconds } from "../hooks/useResponseTimer.ts";
 import type { AppView, ServerProfile } from "../types/workspace.ts";
 
@@ -9,15 +16,18 @@ interface TopBarProps {
   isTimerRunning: boolean;
   hasRecordedTime: boolean;
   hasMessages: boolean;
+  hasActiveCustomizations: boolean;
   activeTextServer: ServerProfile | null;
   activeImageServer: ServerProfile | null;
   onNewChat: () => void;
   onOpenMenu: () => void;
   onOpenServers: () => void;
+  onOpenSettings: () => void;
 }
 
 const VIEW_TITLES: Record<AppView, string> = {
   chat: "گفتگوی زنده",
+  memory: "حافظه کلی",
   "image-prompt": "پرامپت عکس",
   servers: "سرورها و اکانت‌ها",
   snippets: "کدهای پایتون",
@@ -38,11 +48,13 @@ export function TopBar({
   isTimerRunning,
   hasRecordedTime,
   hasMessages,
+  hasActiveCustomizations,
   activeTextServer,
   activeImageServer,
   onNewChat,
   onOpenMenu,
   onOpenServers,
+  onOpenSettings,
 }: TopBarProps) {
   return (
     <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[#0c0e11]/90 px-4 backdrop-blur-md sm:px-6">
@@ -122,12 +134,29 @@ export function TopBar({
 
             <button
               type="button"
+              onClick={onOpenSettings}
+              className={`relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/60 sm:px-3 ${
+                hasActiveCustomizations
+                  ? "border-teal-400/35 bg-teal-500/10 text-teal-200 hover:bg-teal-500/15"
+                  : "border-white/[0.1] bg-[#14171c] text-[#e2e8f0] hover:border-white/[0.2] hover:bg-[#1b1f26]"
+              }`}
+              title="تنظیمات پیشرفته مدل و حافظه"
+              aria-label="تنظیمات پیشرفته مدل و حافظه"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">تنظیمات</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onNewChat}
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#14171c] px-3 text-xs font-medium text-[#e2e8f0] transition-colors duration-150 hover:border-white/[0.2] hover:bg-[#1b1f26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/60"
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#14171c] px-2.5 text-xs font-medium text-[#e2e8f0] transition-colors duration-150 hover:border-white/[0.2] hover:bg-[#1b1f26] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400/60 sm:px-3"
               title="شروع چت جدید و پاک کردن گفتگو"
             >
               <SquarePen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{hasMessages ? "چت جدید" : "پاک کردن"}</span>
+              <span className="hidden sm:inline">
+                {hasMessages ? "چت جدید" : "پاک کردن"}
+              </span>
             </button>
           </>
         ) : null}

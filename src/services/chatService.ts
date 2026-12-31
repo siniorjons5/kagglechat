@@ -4,46 +4,104 @@ import type {
   ChatSettings,
   StreamEvent,
 } from "../types/chat.ts";
+import type { ServerProfile } from "../types/workspace.ts";
+import { streamExternalChat } from "../utils/endpointClient.ts";
 
 export interface SendChatStreamParams {
   sessionId: string;
   messages: Pick<ChatMessage, "role" | "content">[];
   settings: ChatSettings;
+  activeServer?: ServerProfile | null;
+  systemPrompt?: string;
+  maxOutputTokens?: number;
+  temperature?: number;
+  useWebSearch?: boolean;
   attachments?: ChatAttachment[];
   signal: AbortSignal;
   onEvent: (event: StreamEvent) => void;
 }
 
 /**
- * Streams a chat completion over Server-Sent Events from the backend proxy.
- * Uses UTF-8 streaming decoding so multi-byte Persian characters never split.
+ * Streams chat completions either directly to the active external
+ * Ollama/OpenAI-compatible endpoint (works in standalone Electron .exe and web)
+ * or via the local Express /api/chat Gemini proxy.
  */
 export async function sendChatStream(params: SendChatStreamParams): Promise<void> {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sessionId: params.sessionId,
+  const maxOutputTokens = params.maxOutputTokens;
+  const useWebSearch = Boolean(
+    params.useWebSearch ?? params.settings.enableWebSearch
+  );
+
+  // Direct external server routing (Ollama / OpenAI-compatible tunnels)
+  if (params.activeServer && params.activeServer.providerType !== "gemini") {
+    const resolvedModel =
+      params.activeServer.activeModel?.trim() ||
+      params.activeServer.model?.trim() ||
+      "";
+    await streamExternalChat({
+      endpoint: params.activeServer.endpoint,
+      providerType: params.activeServer.providerType,
+      model: resolvedModel,
       messages: params.messages,
-      provider: params.settings.provider,
-      model: params.settings.model,
-      systemPrompt: params.settings.systemPrompt || undefined,
-      enableWebSearch: params.settings.enableWebSearch,
-      localEndpoint: params.settings.localEndpoint || undefined,
-      attachments: params.attachments,
-    }),
-    signal: params.signal,
-  });
+      systemPrompt:
+        params.systemPrompt || params.settings.systemPrompt || undefined,
+      maxOutputTokens,
+      temperature: params.temperature,
+      signal: params.signal,
+      onEvent: params.onEvent,
+    });
+    return;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sessionId: params.sessionId,
+        messages: params.messages,
+        provider: params.settings.provider,
+        model: params.settings.model,
+        systemPrompt:
+          params.systemPrompt || params.settings.systemPrompt || undefined,
+        maxOutputTokens,
+        num_predict: maxOutputTokens,
+        temperature: params.temperature,
+        useWebSearch,
+        enableWebSearch: useWebSearch,
+        localEndpoint: params.settings.localEndpoint || undefined,
+        attachments: params.attachments,
+      }),
+      signal: params.signal,
+    });
+  } catch (error) {
+    if (params.signal.aborted) return;
+    const msg = error instanceof Error ? error.message : String(error);
+    params.onEvent({
+      type: "error",
+      message:
+        window.location.protocol === "file:"
+          ? `در نسخه ویندوز (.exe)، سرور داخلی Gemini در دسترس نیست. لطفاً یک سرور Ollama یا OpenAI را در بخش «سرورها و اکانت‌ها» فعال کنید. (${msg})`
+          : `خطای شبکه در اتصال به /api/chat: ${msg}`,
+    });
+    return;
+  }
 
   if (!response.ok) {
-    let errorMessage = "خطا در ارسال درخواست به سرور.";
+    const rawBody = await response.text().catch(() => "");
+    let errorMessage = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`;
     try {
-      const json = (await response.json()) as { error?: string };
+      const json = JSON.parse(rawBody) as { error?: string };
       if (json?.error) {
-        errorMessage = json.error;
+        errorMessage = `${errorMessage}: ${json.error}`;
+      } else if (rawBody.trim()) {
+        errorMessage = `${errorMessage}: ${rawBody.trim().slice(0, 400)}`;
       }
     } catch {
-      // keep fallback error message
+      if (rawBody.trim()) {
+        errorMessage = `${errorMessage}: ${rawBody.trim().slice(0, 400)}`;
+      }
     }
     params.onEvent({ type: "error", message: errorMessage });
     return;

@@ -264,10 +264,10 @@ export function ChatInput({
             {attachments.length > 0 || enableWebSearch ? (
               <span className="text-[11px] text-[#7a8290]">
                 {attachments.length > 0 && enableWebSearch
-                  ? "آماده اتصال فایل و وب به API"
+                  ? "جستجوی وب فعال · پیش‌نمایش فایل آماده اتصال"
                   : attachments.length > 0
                     ? "پیش‌نمایش فایل آماده اتصال به API"
-                    : "حالت جستجوی وب فعال (آماده اتصال به API)"}
+                    : "جستجوی اینترنتی فعال است"}
               </span>
             ) : null}
           </div>

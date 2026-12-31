@@ -3,11 +3,22 @@ import net from "node:net";
 
 export interface ServerTestResult {
   ok: boolean;
+  baseUrl?: string;
   statusCode?: number;
   latencyMs: number;
+  activeModel?: string;
   message: string;
   detectedModels?: string[];
 }
+
+const KNOWN_ENDPOINT_SUFFIXES = [
+  "/v1/chat/completions",
+  "/api/chat",
+  "/api/tags",
+  "/v1/models",
+  "/health",
+  "/chat",
+];
 
 function isPrivateOrReservedIpv4(ip: string): boolean {
   const parts = ip.split(".").map((n) => Number(n));
@@ -46,23 +57,44 @@ function isBlockedIp(ip: string): boolean {
 
 function isBlockedHostname(hostname: string): boolean {
   const lower = hostname.toLowerCase().trim();
-  if (
+  return (
     lower === "localhost" ||
     lower.endsWith(".localhost") ||
     lower.endsWith(".local") ||
     lower.endsWith(".internal") ||
     lower === "metadata.google.internal" ||
     lower === "metadata"
-  ) {
-    return true;
-  }
-  return false;
+  );
 }
 
-async function validateExternalEndpoint(rawUrl: string): Promise<URL> {
+function normalizeRawBaseUrl(rawUrl: string): string {
+  let value = rawUrl.trim();
+  if (!value) return "";
+  if (!/^https?:\/\//i.test(value)) {
+    value = `https://${value}`;
+  }
+  value = value.replace(/\/+$/, "");
+
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    const lower = value.toLowerCase();
+    for (const suffix of KNOWN_ENDPOINT_SUFFIXES) {
+      if (lower.endsWith(suffix)) {
+        value = value.slice(0, value.length - suffix.length).replace(/\/+$/, "");
+        stripped = true;
+        break;
+      }
+    }
+  }
+  return value;
+}
+
+async function validateExternalEndpoint(rawUrl: string): Promise<string> {
+  const normalized = normalizeRawBaseUrl(rawUrl);
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.trim());
+    parsed = new URL(normalized);
   } catch {
     throw new Error("فرمت آدرس Endpoint نامعتبر است (مثال: https://example.trycloudflare.com).");
   }
@@ -79,7 +111,7 @@ async function validateExternalEndpoint(rawUrl: string): Promise<URL> {
     if (isBlockedIp(parsed.hostname)) {
       throw new Error("اتصال به آدرس‌های داخلی یا محلی از طریق سرور مجاز نیست.");
     }
-    return parsed;
+    return normalized;
   }
 
   try {
@@ -99,12 +131,17 @@ async function validateExternalEndpoint(rawUrl: string): Promise<URL> {
     throw new Error("امکان شناسایی دامنه (DNS) وجود نداشت. آدرس تونل را بررسی کنید.");
   }
 
-  return parsed;
+  return normalized;
 }
 
-function normalizeBaseUrl(url: URL): string {
-  const cleanPath = url.pathname.replace(/\/+$/, "");
-  return `${url.origin}${cleanPath}`;
+function buildHeaders(url: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: "application/json, text/plain, */*",
+  };
+  if (url.toLowerCase().includes("ngrok")) {
+    headers["ngrok-skip-browser-warning"] = "true";
+  }
+  return headers;
 }
 
 export async function testServerConnection(params: {
@@ -120,6 +157,7 @@ export async function testServerConnection(params: {
       ok: hasKey,
       statusCode: hasKey ? 200 : 500,
       latencyMs: Math.max(1, Date.now() - startedAt),
+      activeModel: hasKey ? "gemini-helium" : undefined,
       message: hasKey
         ? "سرویس داخلی Gemini آماده و متصل است."
         : "کلید GEMINI_API_KEY در سرور تنظیم نشده است.",
@@ -135,9 +173,9 @@ export async function testServerConnection(params: {
     };
   }
 
-  let validatedUrl: URL;
+  let baseUrl: string;
   try {
-    validatedUrl = await validateExternalEndpoint(endpoint);
+    baseUrl = await validateExternalEndpoint(endpoint);
   } catch (error) {
     return {
       ok: false,
@@ -146,14 +184,12 @@ export async function testServerConnection(params: {
     };
   }
 
-  const baseUrl = normalizeBaseUrl(validatedUrl);
-  const probePaths: string[] =
-    params.category === "image"
-      ? ["/system_stats", "/sdapi/v1/sd-models", ""]
-      : ["/api/tags", "/v1/models", ""];
-
-  let lastErrorMessage = "ارتباط با سرور برقرار نشد.";
+  const probePaths = ["/health", "/v1/models", "/api/tags"];
+  let activeModel: string | undefined;
+  const modelSet = new Set<string>();
+  let anyOk = false;
   let lastStatus: number | undefined;
+  const errors: string[] = [];
 
   for (const probePath of probePaths) {
     const targetUrl = `${baseUrl}${probePath}`;
@@ -165,78 +201,89 @@ export async function testServerConnection(params: {
         method: "GET",
         redirect: "manual",
         signal: controller.signal,
-        headers: {
-          Accept: "application/json, text/plain, */*",
-        },
+        headers: buildHeaders(targetUrl),
       });
       clearTimeout(timeoutId);
-
       lastStatus = response.status;
-      const latencyMs = Math.max(1, Date.now() - startedAt);
 
+      const rawText = await response.text().catch(() => "");
       if (response.ok) {
-        let detectedModels: string[] | undefined;
-        const contentType = response.headers.get("content-type") ?? "";
-        if (contentType.includes("application/json")) {
-          try {
-            const json = (await response.json()) as {
-              models?: Array<{ name?: string; model?: string }>;
-              data?: Array<{ id?: string }>;
-            };
-            if (Array.isArray(json.models)) {
-              detectedModels = json.models
-                .map((m) => m.name || m.model || "")
-                .filter((name) => name.length > 0)
-                .slice(0, 8);
-            } else if (Array.isArray(json.data)) {
-              detectedModels = json.data
-                .map((m) => m.id || "")
-                .filter((name) => name.length > 0)
-                .slice(0, 8);
+        anyOk = true;
+        try {
+          const json = JSON.parse(rawText) as {
+            model?: unknown;
+            data?: Array<{ id?: unknown }>;
+            models?: Array<{ name?: unknown; model?: unknown }>;
+          };
+          if (probePath === "/health" && typeof json.model === "string" && json.model.trim()) {
+            activeModel = json.model.trim();
+            modelSet.add(activeModel);
+          } else if (probePath === "/v1/models" && Array.isArray(json.data)) {
+            for (const item of json.data) {
+              if (item && typeof item.id === "string" && item.id.trim()) {
+                modelSet.add(item.id.trim());
+              }
             }
-          } catch {
-            // ignore JSON parsing issues on generic endpoints
+            const firstId = json.data[0]?.id;
+            if (!activeModel && typeof firstId === "string" && firstId.trim()) {
+              activeModel = firstId.trim();
+            }
+          } else if (probePath === "/api/tags" && Array.isArray(json.models)) {
+            for (const item of json.models) {
+              const name =
+                typeof item?.name === "string"
+                  ? item.name.trim()
+                  : typeof item?.model === "string"
+                    ? item.model.trim()
+                    : "";
+              if (name) modelSet.add(name);
+            }
+            const firstName = json.models[0]?.name;
+            if (!activeModel && typeof firstName === "string" && firstName.trim()) {
+              activeModel = firstName.trim();
+            }
           }
+        } catch {
+          // non-JSON 200 response
         }
-
-        const modelsNote =
-          detectedModels && detectedModels.length > 0
-            ? ` (${detectedModels.length} مدل شناسایی شد)`
-            : "";
-
-        return {
-          ok: true,
-          statusCode: response.status,
-          latencyMs,
-          message: `اتصال موفق با سرور برقرار شد${modelsNote}.`,
-          detectedModels,
-        };
+      } else {
+        const snippet = rawText.replace(/\s+/g, " ").trim().slice(0, 160);
+        errors.push(`${probePath}: HTTP ${response.status}${snippet ? ` - ${snippet}` : ""}`);
       }
-
-      if (response.status >= 300 && response.status < 400) {
-        return {
-          ok: true,
-          statusCode: response.status,
-          latencyMs,
-          message: `سرور پاسخ داد (کد ${response.status} تغییر مسیر).`,
-        };
-      }
-
-      lastErrorMessage = `سرور کد خطای ${response.status} برگرداند.`;
     } catch (error) {
       clearTimeout(timeoutId);
-      if (error instanceof Error && error.name === "AbortError") {
-        lastErrorMessage = "زمان انتظار اتصال به پایان رسید (Timeout).";
-      } else {
-        lastErrorMessage = "امکان برقراری ارتباط با آدرس واردشده وجود نداشت.";
-      }
+      const msg =
+        error instanceof Error
+          ? error.name === "AbortError"
+            ? "Timeout"
+            : error.message
+          : String(error);
+      errors.push(`${probePath}: ${msg}`);
     }
+  }
+
+  const latencyMs = Math.max(1, Date.now() - startedAt);
+  const detectedModels = Array.from(modelSet);
+
+  if (anyOk) {
+    return {
+      ok: true,
+      baseUrl,
+      statusCode: lastStatus,
+      latencyMs,
+      activeModel,
+      detectedModels: detectedModels.length > 0 ? detectedModels : undefined,
+      message: activeModel
+        ? `اتصال موفق (${latencyMs}ms) · مدل فعال: ${activeModel}`
+        : `اتصال موفق (${latencyMs}ms)`,
+    };
   }
 
   return {
     ok: false,
+    baseUrl,
     statusCode: lastStatus,
-    latencyMs: Math.max(1, Date.now() - startedAt),
-    message: lastErrorMessage,
+    latencyMs,
+    message: `خطا در اتصال به ${baseUrl} | ${errors.join(" || ")}`,
   };
 }

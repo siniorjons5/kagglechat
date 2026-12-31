@@ -2,6 +2,40 @@ export type MessageRole = "user" | "assistant";
 
 export type ProviderId = "gemini" | "ollama";
 
+export type TonePresetId =
+  | "professional"
+  | "friendly"
+  | "concise"
+  | "technical"
+  | "educational";
+
+export type ContextWindowLimit = 5 | 10 | 20 | 50 | "all";
+
+export interface SourceCitation {
+  url: string;
+  title?: string;
+}
+
+export interface GlobalMemoryItem {
+  id: string;
+  content: string;
+  enabled: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PerChatSettings {
+  maxOutputTokens: number;
+  useWebSearch: boolean;
+  tonePreset: TonePresetId;
+  customToneInstruction: string;
+  perChatMemory: string;
+  contextWindowLimit: ContextWindowLimit;
+  maxContextTokens: number;
+  disableGlobalMemory: boolean;
+  temperature: number;
+}
+
 /**
  * Reserved attachment schema for upcoming PDF, text, and image upload support.
  */
@@ -36,6 +70,7 @@ export interface ChatMessage {
   firstTokenMs?: number;
   tokenCount?: number;
   tokensPerSec?: number;
+  sources?: SourceCitation[];
   attachments?: ChatAttachment[];
   error?: boolean;
   isStreaming?: boolean;
@@ -43,5 +78,6 @@ export interface ChatMessage {
 
 export type StreamEvent =
   | { type: "delta"; text: string }
+  | { type: "sources"; sources: SourceCitation[] }
   | { type: "done" }
   | { type: "error"; message: string };

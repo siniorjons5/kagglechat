@@ -1,26 +1,60 @@
 import { useState } from "react";
 import { ChatInput } from "./components/ChatInput.tsx";
+import { ChatSettingsDrawer } from "./components/ChatSettingsDrawer.tsx";
 import { EmptyState } from "./components/EmptyState.tsx";
+import { GlobalMemoryView } from "./components/GlobalMemoryView.tsx";
 import { ImagePromptView } from "./components/ImagePromptView.tsx";
 import { MessageList } from "./components/MessageList.tsx";
 import { ServersView } from "./components/ServersView.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SnippetsView } from "./components/SnippetsView.tsx";
 import { TopBar } from "./components/TopBar.tsx";
+import { DEFAULT_PER_CHAT_SETTINGS } from "./config/defaults.ts";
 import { useChat } from "./hooks/useChat.ts";
+import { useGlobalMemory } from "./hooks/useGlobalMemory.ts";
+import { usePerChatSettings } from "./hooks/usePerChatSettings.ts";
 import { useServers } from "./hooks/useServers.ts";
 import { useSnippets } from "./hooks/useSnippets.ts";
+import type { ChatAttachment } from "./types/chat.ts";
 import type { AppView } from "./types/workspace.ts";
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>("chat");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const chat = useChat();
+  const globalMemoryStore = useGlobalMemory();
+  const perChatStore = usePerChatSettings(chat.sessionId);
   const serverStore = useServers();
   const snippetStore = useSnippets();
 
   const hasMessages = chat.messages.length > 0;
+  const activeGlobalMemoryCount = globalMemoryStore.items.filter(
+    (item) => item.enabled && item.content.trim().length > 0
+  ).length;
+
+  const hasActiveCustomizations =
+    perChatStore.currentSettings.useWebSearch ||
+    perChatStore.currentSettings.perChatMemory.trim().length > 0 ||
+    perChatStore.currentSettings.customToneInstruction.trim().length > 0 ||
+    perChatStore.currentSettings.tonePreset !==
+      DEFAULT_PER_CHAT_SETTINGS.tonePreset ||
+    perChatStore.currentSettings.maxOutputTokens !==
+      DEFAULT_PER_CHAT_SETTINGS.maxOutputTokens ||
+    perChatStore.currentSettings.contextWindowLimit !==
+      DEFAULT_PER_CHAT_SETTINGS.contextWindowLimit ||
+    perChatStore.currentSettings.disableGlobalMemory ||
+    activeGlobalMemoryCount > 0;
+
+  const handleSend = (text: string, attachments?: ChatAttachment[]) => {
+    void chat.sendMessage(text, {
+      attachments,
+      globalMemory: globalMemoryStore.items,
+      perChatSettings: perChatStore.currentSettings,
+      activeServer: serverStore.activeTextServer,
+    });
+  };
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[#0c0e11] text-[#eceef2]">
@@ -41,11 +75,13 @@ export default function App() {
           isTimerRunning={chat.timer.isRunning}
           hasRecordedTime={chat.timer.hasRecorded}
           hasMessages={hasMessages}
+          hasActiveCustomizations={hasActiveCustomizations}
           activeTextServer={serverStore.activeTextServer}
           activeImageServer={serverStore.activeImageServer}
           onNewChat={chat.startNewChat}
           onOpenMenu={() => setIsSidebarOpen(true)}
           onOpenServers={() => setActiveView("servers")}
+          onOpenSettings={() => setIsSettingsOpen(true)}
         />
 
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -57,21 +93,27 @@ export default function App() {
                   isStreaming={chat.isStreaming}
                 />
               ) : (
-                <EmptyState
-                  onSelectPrompt={(prompt) => void chat.sendMessage(prompt)}
-                />
+                <EmptyState onSelectPrompt={(prompt) => handleSend(prompt)} />
               )}
 
               <ChatInput
                 isStreaming={chat.isStreaming}
-                enableWebSearch={chat.settings.enableWebSearch}
-                onToggleWebSearch={chat.toggleWebSearch}
-                onSend={(text, attachments) =>
-                  void chat.sendMessage(text, attachments)
-                }
+                enableWebSearch={perChatStore.currentSettings.useWebSearch}
+                onToggleWebSearch={perChatStore.toggleWebSearch}
+                onSend={handleSend}
                 onStop={chat.stopGenerating}
               />
             </>
+          ) : null}
+
+          {activeView === "memory" ? (
+            <GlobalMemoryView
+              items={globalMemoryStore.items}
+              onAdd={globalMemoryStore.addItem}
+              onUpdate={globalMemoryStore.updateItem}
+              onToggle={globalMemoryStore.toggleItem}
+              onDelete={globalMemoryStore.deleteItem}
+            />
           ) : null}
 
           {activeView === "image-prompt" ? <ImagePromptView /> : null}
@@ -99,6 +141,17 @@ export default function App() {
           ) : null}
         </main>
       </div>
+
+      <ChatSettingsDrawer
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        settings={perChatStore.currentSettings}
+        onUpdate={perChatStore.updateCurrentSettings}
+        onReset={perChatStore.resetCurrentSettings}
+        messages={chat.messages}
+        globalMemory={globalMemoryStore.items}
+        onOpenGlobalMemory={() => setActiveView("memory")}
+      />
     </div>
   );
 }
