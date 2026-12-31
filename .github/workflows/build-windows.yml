@@ -3,8 +3,6 @@ name: Build and Release Windows EXE
 on:
   push:
     branches: [ "main", "master" ]
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -26,19 +24,22 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build Windows App
+      - name: Ensure Electron packages are installed
+        run: npm install --save-dev electron electron-builder
+
+      - name: Build Web App (Vite)
         run: npm run build
-        # اگر از electron-builder استفاده می‌کنی:
-        # run: npx electron-builder --win --x64
+
+      - name: Build Windows EXE (Electron)
+        run: npx electron-builder --win --x64 --publish never
 
       - name: Upload EXE to Release
         uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: "نسخه ویندوز (Build #${{ github.run_number }})"
           files: |
-            dist/*.exe
             release/*.exe
+            dist/*.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
