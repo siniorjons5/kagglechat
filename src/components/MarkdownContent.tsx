@@ -142,7 +142,6 @@ interface MarkdownContentProps {
 
 export const MarkdownContent = memo(function MarkdownContent({
   content,
-  isStreaming,
 }: MarkdownContentProps) {
   return (
     <div className="prose-farsi text-[15px] leading-[1.85] text-[#eceef2]">
@@ -152,7 +151,6 @@ export const MarkdownContent = memo(function MarkdownContent({
       >
         {content}
       </ReactMarkdown>
-      {isStreaming ? <span className="streaming-caret" aria-hidden="true" /> : null}
     </div>
   );
 });

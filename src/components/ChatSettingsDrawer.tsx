@@ -6,10 +6,13 @@ import {
   RotateCcw,
   SlidersHorizontal,
   X,
+  Zap,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   CONTEXT_WINDOW_OPTIONS,
+  MODEL_CONTEXT_OPTIONS,
+  RESPONSE_LENGTH_PRESETS,
   TONE_PRESETS,
 } from "../config/defaults.ts";
 import type {
@@ -67,9 +70,9 @@ export function ChatSettingsDrawer({
 
   if (!isOpen) return null;
 
-  const clampTokens = (val: number) => {
-    if (!Number.isFinite(val)) return 2048;
-    return Math.min(8192, Math.max(256, Math.round(val)));
+  const sanitizeNonNegativeInt = (val: number) => {
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    return Math.round(val);
   };
 
   return (
@@ -100,62 +103,140 @@ export function ChatSettingsDrawer({
         </div>
 
         <div className="chat-scroll flex-1 space-y-6 overflow-y-auto p-5">
-          {/* 1. Max Output Tokens */}
+          {/* 1. Response Length Guidance (Soft prompt instruction) */}
+          <section className="space-y-3">
+            <div className="space-y-1">
+              <span className="block text-xs font-semibold text-[#e2e8f0]">
+                طول پاسخ (دستور به مدل)
+              </span>
+              <p className="text-[11px] leading-5 text-[#7a8290]">
+                به‌جای قطع کردن وسط جمله، به خود مدل می‌گوید پاسخ را کوتاه یا مفصل بنویسد.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {RESPONSE_LENGTH_PRESETS.map((preset) => {
+                const active = settings.responseLength === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => onUpdate({ responseLength: preset.id })}
+                    title={preset.description}
+                    className={`cursor-pointer rounded-lg border px-1.5 py-2 text-[11px] font-medium transition-colors ${
+                      active
+                        ? "border-teal-400/45 bg-teal-500/15 text-teal-200"
+                        : "border-white/[0.08] bg-[#14171c] text-[#9aa1ad] hover:border-white/[0.16] hover:text-[#e2e8f0]"
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <hr className="border-white/[0.07]" />
+
+          {/* 1b. Max Output Tokens (0 = Unlimited) */}
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <label
                 htmlFor="max-output-tokens-num"
                 className="text-xs font-semibold text-[#e2e8f0]"
               >
-                حداکثر توکن خروجی (Max Output Tokens)
+                سقف توکن خروجی (۰ = نامحدود)
               </label>
               <input
                 id="max-output-tokens-num"
                 dir="ltr"
                 type="number"
-                min={256}
-                max={8192}
-                step={64}
+                min={0}
+                step={256}
                 value={settings.maxOutputTokens}
                 onChange={(e) =>
-                  onUpdate({ maxOutputTokens: clampTokens(Number(e.target.value)) })
+                  onUpdate({
+                    maxOutputTokens: sanitizeNonNegativeInt(Number(e.target.value)),
+                  })
                 }
                 className="h-8 w-24 rounded-lg border border-white/[0.1] bg-[#0b0d10] px-2.5 text-center font-mono text-xs tabular-nums text-[#f1f5f9] focus:border-teal-400/50 focus:outline-none"
               />
             </div>
 
-            <input
-              type="range"
-              min={256}
-              max={8192}
-              step={64}
-              value={settings.maxOutputTokens}
-              onChange={(e) =>
-                onUpdate({ maxOutputTokens: clampTokens(Number(e.target.value)) })
-              }
-              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/[0.1] accent-teal-400"
-            />
-
             <div className="flex flex-wrap gap-1.5">
-              {[512, 1024, 2048, 4096, 8192].map((preset) => (
+              {[
+                { val: 0, label: "نامحدود" },
+                { val: 1024, label: "1024" },
+                { val: 2048, label: "2048" },
+                { val: 4096, label: "4096" },
+                { val: 8192, label: "8192" },
+                { val: 16384, label: "16384" },
+                { val: 32768, label: "32768" },
+              ].map((preset) => (
                 <button
-                  key={preset}
+                  key={preset.val}
                   type="button"
-                  dir="ltr"
-                  onClick={() => onUpdate({ maxOutputTokens: preset })}
-                  className={`cursor-pointer rounded-md border px-2 py-1 font-mono text-[11px] tabular-nums transition-colors ${
-                    settings.maxOutputTokens === preset
+                  onClick={() => onUpdate({ maxOutputTokens: preset.val })}
+                  className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                    preset.val > 0 ? "font-mono tabular-nums" : "font-medium"
+                  } ${
+                    settings.maxOutputTokens === preset.val
                       ? "border-teal-400/40 bg-teal-500/15 text-teal-200"
                       : "border-white/[0.07] bg-[#14171c] text-[#8b93a1] hover:text-[#e2e8f0]"
                   }`}
                 >
-                  {preset}
+                  {preset.label}
                 </button>
               ))}
             </div>
             <p className="text-[11px] text-[#6f7785]">
-              برای Gemini به‌عنوان <code dir="ltr" className="font-mono text-[#9aa1ad]">max_output_tokens</code> و برای ساختار Ollama به‌عنوان <code dir="ltr" className="font-mono text-[#9aa1ad]">num_predict</code> ارسال می‌شود.
+              در حالت «نامحدود» هیچ محدودیتی (<code dir="ltr" className="font-mono text-[#9aa1ad]">num_predict</code>) ارسال نمی‌شود تا پاسخ نیمه‌کاره نماند. هر زمان خواستید با دکمه Stop متوقف کنید.
             </p>
+          </section>
+
+          <hr className="border-white/[0.07]" />
+
+          {/* 1c. External Server Transfer Mode (default non-stream like fast HTML) */}
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#e2e8f0]">
+              <Zap className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+              <span>حالت دریافت پاسخ از سرور خارجی (Ollama / Kaggle)</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  {
+                    id: "non-stream" as const,
+                    label: "یک‌جا و سریع",
+                    desc: "پیشنهادی (مثل HTML، بدون گیر کردن)",
+                  },
+                  {
+                    id: "stream" as const,
+                    label: "استریم زنده",
+                    desc: "نمایش کلمه‌به‌کلمه",
+                  },
+                ]
+              ).map((mode) => {
+                const active = settings.externalStreamMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    onClick={() => onUpdate({ externalStreamMode: mode.id })}
+                    className={`flex cursor-pointer flex-col items-start rounded-xl border px-3 py-2 text-start transition-colors ${
+                      active
+                        ? "border-teal-400/45 bg-teal-500/12 text-[#f1f5f9]"
+                        : "border-white/[0.07] bg-[#14171c] text-[#cbd5e1] hover:border-white/[0.16]"
+                    }`}
+                  >
+                    <span className="text-xs font-semibold">{mode.label}</span>
+                    <span className="mt-0.5 text-[10.5px] text-[#8b93a1]">
+                      {mode.desc}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
           <hr className="border-white/[0.07]" />
@@ -300,55 +381,162 @@ export function ChatSettingsDrawer({
 
           <hr className="border-white/[0.07]" />
 
-          {/* 5. Context Window Limit */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#e2e8f0]">
-                میزان کانتکس این چت
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-[#8b93a1]">
-                {contextInfo.messages.length} / {contextInfo.totalValidMessages} پیام (~
-                {contextInfo.estimatedTokens} tok)
-              </span>
+          {/* 5. Model Context (num_ctx), History Context & Input Limiter */}
+          <section className="space-y-4">
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="model-context-tokens"
+                  className="text-xs font-semibold text-[#e2e8f0]"
+                >
+                  کانتکس داخلی سرور Ollama (<code dir="ltr" className="font-mono">num_ctx</code>)
+                </label>
+                <input
+                  id="model-context-tokens"
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  step={1024}
+                  value={settings.modelContextTokens}
+                  onChange={(e) =>
+                    onUpdate({
+                      modelContextTokens: sanitizeNonNegativeInt(
+                        Number(e.target.value)
+                      ),
+                    })
+                  }
+                  className="h-8 w-24 rounded-lg border border-white/[0.1] bg-[#0b0d10] px-2.5 text-center font-mono text-xs tabular-nums text-[#f1f5f9] focus:border-teal-400/50 focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {MODEL_CONTEXT_OPTIONS.map((opt) => {
+                  const active = settings.modelContextTokens === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => onUpdate({ modelContextTokens: opt.value })}
+                      className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                        opt.value > 0 ? "font-mono tabular-nums" : "font-medium"
+                      } ${
+                        active
+                          ? "border-teal-400/45 bg-teal-500/15 text-teal-200"
+                          : "border-white/[0.08] bg-[#14171c] text-[#9aa1ad] hover:text-[#e2e8f0]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] leading-5 text-[#6f7785]">
+                روی Kaggle T4 x2 با حدود ۸.۵ گیگ VRAM آزاد، مقدار <code dir="ltr" className="font-mono text-[#9aa1ad]">8K</code> تا <code dir="ltr" className="font-mono text-[#9aa1ad]">16K</code> سریع و ایمن است. مقدار ۰ یعنی پیش‌فرض مدل.
+              </p>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
-              {CONTEXT_WINDOW_OPTIONS.map((opt) => {
-                const active = settings.contextWindowLimit === opt.value;
-                return (
+            <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#e2e8f0]">
+                  میزان تاریخچه ارسالی این چت
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-[#8b93a1]">
+                  {contextInfo.messages.length} / {contextInfo.totalValidMessages} پیام (~
+                  {contextInfo.estimatedTokens} tok)
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {CONTEXT_WINDOW_OPTIONS.map((opt) => {
+                  const active = settings.contextWindowLimit === opt.value;
+                  return (
+                    <button
+                      key={String(opt.value)}
+                      type="button"
+                      onClick={() => onUpdate({ contextWindowLimit: opt.value })}
+                      className={`cursor-pointer whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? "border-teal-400/45 bg-teal-500/15 text-teal-200"
+                          : "border-white/[0.08] bg-[#14171c] text-[#9aa1ad] hover:border-white/[0.16] hover:text-[#e2e8f0]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="flex items-center justify-between gap-3 pt-1 text-xs text-[#9aa1ad]">
+                <span>سقف تقریبی توکن تاریخچه (۰ = نامحدود)</span>
+                <input
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  step={512}
+                  value={settings.maxContextTokens}
+                  onChange={(e) =>
+                    onUpdate({
+                      maxContextTokens: sanitizeNonNegativeInt(
+                        Number(e.target.value)
+                      ),
+                    })
+                  }
+                  className="h-8 w-24 rounded-lg border border-white/[0.1] bg-[#0b0d10] px-2.5 text-center font-mono text-xs tabular-nums text-[#f1f5f9] focus:border-teal-400/50 focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor="max-input-tokens"
+                  className="text-xs font-semibold text-[#e2e8f0]"
+                >
+                  سقف توکن پیام ورودی (۰ = نامحدود)
+                </label>
+                <input
+                  id="max-input-tokens"
+                  dir="ltr"
+                  type="number"
+                  min={0}
+                  step={256}
+                  value={settings.maxInputTokens}
+                  onChange={(e) =>
+                    onUpdate({
+                      maxInputTokens: sanitizeNonNegativeInt(
+                        Number(e.target.value)
+                      ),
+                    })
+                  }
+                  className="h-8 w-24 rounded-lg border border-white/[0.1] bg-[#0b0d10] px-2.5 text-center font-mono text-xs tabular-nums text-[#f1f5f9] focus:border-teal-400/50 focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { val: 0, label: "نامحدود" },
+                  { val: 512, label: "512" },
+                  { val: 1024, label: "1024" },
+                  { val: 2048, label: "2048" },
+                  { val: 4096, label: "4096" },
+                  { val: 8192, label: "8192" },
+                  { val: 16384, label: "16384" },
+                ].map((opt) => (
                   <button
-                    key={String(opt.value)}
+                    key={opt.val}
                     type="button"
-                    onClick={() => onUpdate({ contextWindowLimit: opt.value })}
-                    className={`cursor-pointer whitespace-nowrap rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      active
+                    onClick={() => onUpdate({ maxInputTokens: opt.val })}
+                    className={`cursor-pointer rounded-md border px-2 py-1 text-[11px] transition-colors ${
+                      opt.val > 0 ? "font-mono tabular-nums" : "font-medium"
+                    } ${
+                      settings.maxInputTokens === opt.val
                         ? "border-teal-400/45 bg-teal-500/15 text-teal-200"
-                        : "border-white/[0.08] bg-[#14171c] text-[#9aa1ad] hover:border-white/[0.16] hover:text-[#e2e8f0]"
+                        : "border-white/[0.08] bg-[#14171c] text-[#9aa1ad] hover:text-[#e2e8f0]"
                     }`}
                   >
                     {opt.label}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-
-            <label className="flex items-center justify-between gap-3 pt-1 text-xs text-[#9aa1ad]">
-              <span>سقف تقریبی توکن تاریخچه (۰ = نامحدود)</span>
-              <input
-                dir="ltr"
-                type="number"
-                min={0}
-                max={64000}
-                step={500}
-                value={settings.maxContextTokens}
-                onChange={(e) =>
-                  onUpdate({
-                    maxContextTokens: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-                className="h-8 w-24 rounded-lg border border-white/[0.1] bg-[#0b0d10] px-2.5 text-center font-mono text-xs tabular-nums text-[#f1f5f9] focus:border-teal-400/50 focus:outline-none"
-              />
-            </label>
           </section>
 
           <hr className="border-white/[0.07]" />

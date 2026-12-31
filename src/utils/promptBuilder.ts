@@ -1,4 +1,4 @@
-import { TONE_PRESETS } from "../config/defaults.ts";
+import { RESPONSE_LENGTH_PRESETS, TONE_PRESETS } from "../config/defaults.ts";
 import { estimateTokens } from "../hooks/useResponseTimer.ts";
 import type {
   ChatMessage,
@@ -49,6 +49,14 @@ export function composeSystemInstruction(params: {
   }
   if (toneLines.length > 0) {
     sections.push(`[لحن و سبک پاسخ‌دهی]\n${toneLines.join("\n")}`);
+  }
+
+  // 4. Desired response length instruction (soft guidance instead of hard truncation)
+  const lengthPreset = RESPONSE_LENGTH_PRESETS.find(
+    (preset) => preset.id === params.perChatSettings.responseLength
+  );
+  if (lengthPreset) {
+    sections.push(`[طول پاسخ مورد نظر]\n${lengthPreset.instruction}`);
   }
 
   return sections.join("\n\n");

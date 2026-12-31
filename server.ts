@@ -134,12 +134,16 @@ async function startServer() {
       }
     };
 
-    const maxOutputTokens =
+    const rawMaxOutput =
       typeof body.maxOutputTokens === "number"
         ? body.maxOutputTokens
         : typeof body.max_output_tokens === "number"
           ? body.max_output_tokens
           : undefined;
+    const maxOutputTokens =
+      typeof rawMaxOutput === "number" && Number.isFinite(rawMaxOutput) && rawMaxOutput > 0
+        ? Math.round(rawMaxOutput)
+        : undefined;
     const temperature =
       typeof body.temperature === "number"
         ? Math.min(2, Math.max(0, body.temperature))
@@ -148,8 +152,8 @@ async function startServer() {
     const enableThinking = Boolean(body.enableThinking);
     const ollamaOptions = {
       num_predict:
-        typeof body.num_predict === "number"
-          ? body.num_predict
+        typeof body.num_predict === "number" && body.num_predict > 0
+          ? Math.round(body.num_predict)
           : maxOutputTokens,
       temperature,
     };

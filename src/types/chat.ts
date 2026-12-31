@@ -9,6 +9,15 @@ export type TonePresetId =
   | "technical"
   | "educational";
 
+export type ResponseLengthId =
+  | "very-short"
+  | "short"
+  | "medium"
+  | "long"
+  | "very-long";
+
+export type ExternalStreamMode = "non-stream" | "stream";
+
 export type ContextWindowLimit = 5 | 10 | 20 | 50 | "all";
 
 export interface SourceCitation {
@@ -32,6 +41,7 @@ export interface GlobalMemoryItem {
 
 export interface PerChatSettings {
   maxOutputTokens: number;
+  responseLength: ResponseLengthId;
   useWebSearch: boolean;
   enableThinking: boolean;
   tonePreset: TonePresetId;
@@ -39,6 +49,9 @@ export interface PerChatSettings {
   perChatMemory: string;
   contextWindowLimit: ContextWindowLimit;
   maxContextTokens: number;
+  modelContextTokens: number;
+  maxInputTokens: number;
+  externalStreamMode: ExternalStreamMode;
   disableGlobalMemory: boolean;
   temperature: number;
 }

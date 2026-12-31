@@ -15,7 +15,9 @@ import {
   type ChangeEvent,
   type KeyboardEvent,
 } from "react";
-import type { ChatAttachment } from "../types/chat.ts";
+import { RESPONSE_LENGTH_PRESETS } from "../config/defaults.ts";
+import { estimateTokens } from "../hooks/useResponseTimer.ts";
+import type { ChatAttachment, ResponseLengthId } from "../types/chat.ts";
 
 interface ChatInputProps {
   isStreaming: boolean;
@@ -23,6 +25,9 @@ interface ChatInputProps {
   onToggleWebSearch: () => void;
   enableThinking: boolean;
   onToggleThinking: () => void;
+  responseLength: ResponseLengthId;
+  onChangeResponseLength: (length: ResponseLengthId) => void;
+  maxInputTokens: number;
   onSend: (text: string, attachments?: ChatAttachment[]) => void;
   onStop: () => void;
 }
@@ -50,6 +55,9 @@ export function ChatInput({
   onToggleWebSearch,
   enableThinking,
   onToggleThinking,
+  responseLength,
+  onChangeResponseLength,
+  maxInputTokens,
   onSend,
   onStop,
 }: ChatInputProps) {
@@ -117,9 +125,19 @@ export function ChatInput({
     setAttachments((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const estimatedInputTokens = value.trim() ? estimateTokens(value) : 0;
+  const isOverInputLimit =
+    maxInputTokens > 0 && estimatedInputTokens > maxInputTokens;
+
   const submit = () => {
     const trimmed = value.trim();
     if (!trimmed || isStreaming) return;
+    if (isOverInputLimit) {
+      setUploadError(
+        `طول پیام ورودی (~${estimatedInputTokens} tok) از سقف تعیین‌شده (${maxInputTokens} tok) بیشتر است.`
+      );
+      return;
+    }
     onSend(trimmed, attachments.length > 0 ? attachments : undefined);
     setValue("");
     setAttachments([]);
@@ -141,7 +159,7 @@ export function ChatInput({
     }
   };
 
-  const canSend = value.trim().length > 0 && !isStreaming;
+  const canSend = value.trim().length > 0 && !isStreaming && !isOverInputLimit;
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-[#0c0e11] via-[#0c0e11] to-transparent px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
@@ -279,19 +297,48 @@ export function ChatInput({
                 <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>فکر کردن</span>
               </button>
+              <select
+                value={responseLength}
+                onChange={(e) =>
+                  onChangeResponseLength(e.target.value as ResponseLengthId)
+                }
+                aria-label="طول پاسخ"
+                title="تعیین طول پاسخ مدل"
+                className="h-8 cursor-pointer rounded-lg border border-white/[0.08] bg-[#1a1f27] px-2 text-xs font-medium text-[#cbd5e1] focus:border-teal-400/50 focus:outline-none"
+              >
+                {RESPONSE_LENGTH_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id} className="bg-[#12151a]">
+                    طول: {preset.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            {attachments.length > 0 || enableWebSearch || enableThinking ? (
-              <span className="text-[11px] text-[#7a8290]">
-                {[
-                  enableThinking ? "فکر کردن فعال" : null,
-                  enableWebSearch ? "جستجوی وب فعال" : null,
-                  attachments.length > 0 ? "فایل پیوست‌شده" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
-            ) : null}
+            <div className="flex items-center gap-2 text-[11px] text-[#7a8290]">
+              {maxInputTokens > 0 ? (
+                <span
+                  dir="ltr"
+                  className={`font-mono tabular-nums ${
+                    isOverInputLimit ? "text-rose-300" : "text-[#8b93a1]"
+                  }`}
+                  title="تخمین توکن ورودی در برابر سقف ورودی"
+                >
+                  ~{estimatedInputTokens}/{maxInputTokens} tok
+                </span>
+              ) : null}
+
+              {attachments.length > 0 || enableWebSearch || enableThinking ? (
+                <span>
+                  {[
+                    enableThinking ? "فکر کردن فعال" : null,
+                    enableWebSearch ? "جستجوی وب فعال" : null,
+                    attachments.length > 0 ? "فایل پیوست‌شده" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              ) : null}
+            </div>
           </div>
         </div>
 

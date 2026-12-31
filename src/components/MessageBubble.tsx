@@ -121,7 +121,7 @@ export const MessageBubble = memo(function MessageBubble({
 
         {isWaitingForFirstToken ? (
           <div className="flex items-center gap-2 py-0.5 text-sm text-[#9aa1ad]">
-            <span>{hasThinking ? "در حال آماده‌سازی پاسخ" : "در حال نوشتن"}</span>
+            <span>{hasThinking ? "در حال آماده‌سازی پاسخ" : "در حال دریافت پاسخ"}</span>
             <span className="streaming-caret" aria-hidden="true" />
           </div>
         ) : (

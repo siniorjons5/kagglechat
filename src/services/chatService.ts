@@ -14,9 +14,11 @@ export interface SendChatStreamParams {
   activeServer?: ServerProfile | null;
   systemPrompt?: string;
   maxOutputTokens?: number;
+  modelContextTokens?: number;
   temperature?: number;
   useWebSearch?: boolean;
   enableThinking?: boolean;
+  useStreaming?: boolean;
   onModelDetected?: (info: {
     model: string;
     providerType?: ServerProfile["providerType"];
@@ -32,7 +34,14 @@ export interface SendChatStreamParams {
  * or via the local Express /api/chat Gemini proxy.
  */
 export async function sendChatStream(params: SendChatStreamParams): Promise<void> {
-  const maxOutputTokens = params.maxOutputTokens;
+  const maxOutputTokens =
+    typeof params.maxOutputTokens === "number" && params.maxOutputTokens > 0
+      ? params.maxOutputTokens
+      : undefined;
+  const modelContextTokens =
+    typeof params.modelContextTokens === "number" && params.modelContextTokens > 0
+      ? params.modelContextTokens
+      : undefined;
   const useWebSearch = Boolean(
     params.useWebSearch ?? params.settings.enableWebSearch
   );
@@ -52,8 +61,10 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
       systemPrompt:
         params.systemPrompt || params.settings.systemPrompt || undefined,
       maxOutputTokens,
+      modelContextTokens,
       temperature: params.temperature,
       enableThinking,
+      useStreaming: Boolean(params.useStreaming),
       onModelDetected: params.onModelDetected,
       signal: params.signal,
       onEvent: params.onEvent,
@@ -73,8 +84,9 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
         model: params.settings.model,
         systemPrompt:
           params.systemPrompt || params.settings.systemPrompt || undefined,
-        maxOutputTokens,
-        num_predict: maxOutputTokens,
+        ...(maxOutputTokens !== undefined
+          ? { maxOutputTokens, num_predict: maxOutputTokens }
+          : {}),
         temperature: params.temperature,
         useWebSearch,
         enableWebSearch: useWebSearch,

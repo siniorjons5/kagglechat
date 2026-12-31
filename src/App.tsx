@@ -37,6 +37,8 @@ export default function App() {
   const hasActiveCustomizations =
     perChatStore.currentSettings.useWebSearch ||
     perChatStore.currentSettings.enableThinking ||
+    perChatStore.currentSettings.responseLength !==
+      DEFAULT_PER_CHAT_SETTINGS.responseLength ||
     perChatStore.currentSettings.perChatMemory.trim().length > 0 ||
     perChatStore.currentSettings.customToneInstruction.trim().length > 0 ||
     perChatStore.currentSettings.tonePreset !==
@@ -45,6 +47,12 @@ export default function App() {
       DEFAULT_PER_CHAT_SETTINGS.maxOutputTokens ||
     perChatStore.currentSettings.contextWindowLimit !==
       DEFAULT_PER_CHAT_SETTINGS.contextWindowLimit ||
+    perChatStore.currentSettings.modelContextTokens !==
+      DEFAULT_PER_CHAT_SETTINGS.modelContextTokens ||
+    perChatStore.currentSettings.maxInputTokens !==
+      DEFAULT_PER_CHAT_SETTINGS.maxInputTokens ||
+    perChatStore.currentSettings.externalStreamMode !==
+      DEFAULT_PER_CHAT_SETTINGS.externalStreamMode ||
     perChatStore.currentSettings.disableGlobalMemory ||
     activeGlobalMemoryCount > 0;
 
@@ -112,6 +120,11 @@ export default function App() {
                     enableThinking: !perChatStore.currentSettings.enableThinking,
                   })
                 }
+                responseLength={perChatStore.currentSettings.responseLength}
+                onChangeResponseLength={(length) =>
+                  perChatStore.updateCurrentSettings({ responseLength: length })
+                }
+                maxInputTokens={perChatStore.currentSettings.maxInputTokens}
                 onSend={handleSend}
                 onStop={chat.stopGenerating}
               />

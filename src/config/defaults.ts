@@ -2,6 +2,7 @@ import type {
   ChatSettings,
   ContextWindowLimit,
   PerChatSettings,
+  ResponseLengthId,
   TonePresetId,
 } from "../types/chat.ts";
 import type { CodeSnippet, ServerProfile } from "../types/workspace.ts";
@@ -28,7 +29,8 @@ export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
 };
 
 export const DEFAULT_PER_CHAT_SETTINGS: PerChatSettings = {
-  maxOutputTokens: 2048,
+  maxOutputTokens: 0,
+  responseLength: "medium",
   useWebSearch: false,
   enableThinking: false,
   tonePreset: "professional",
@@ -36,9 +38,69 @@ export const DEFAULT_PER_CHAT_SETTINGS: PerChatSettings = {
   perChatMemory: "",
   contextWindowLimit: 20,
   maxContextTokens: 0,
+  modelContextTokens: 8192,
+  maxInputTokens: 0,
+  externalStreamMode: "non-stream",
   disableGlobalMemory: false,
   temperature: 0.7,
 };
+
+export interface ResponseLengthOption {
+  id: ResponseLengthId;
+  label: string;
+  description: string;
+  instruction: string;
+}
+
+export const RESPONSE_LENGTH_PRESETS: ResponseLengthOption[] = [
+  {
+    id: "very-short",
+    label: "خیلی کوتاه",
+    description: "۱ تا ۲ جمله مستقیم",
+    instruction:
+      "پاسخ را بسیار کوتاه، مستقیم و در ۱ تا ۲ جمله (بدون مقدمه‌چینی و توضیحات اضافی) بنویس.",
+  },
+  {
+    id: "short",
+    label: "کوتاه",
+    description: "یک پاراگراف یا چند نکته",
+    instruction:
+      "پاسخ را کوتاه و خلاصه (در یک پاراگراف کوتاه یا حداکثر ۳ تا ۴ نکته کلیدی) بنویس.",
+  },
+  {
+    id: "medium",
+    label: "متوسط",
+    description: "متعادل و کاربردی",
+    instruction:
+      "پاسخ را با طول متعادل، کامل، روشن و بدون زیاده‌گویی ارائه بده.",
+  },
+  {
+    id: "long",
+    label: "طولانی",
+    description: "جامع با جزئیات و مثال",
+    instruction:
+      "پاسخ را مفصل، جامع و با جزئیات کامل و مثال‌های روشن توضیح بده.",
+  },
+  {
+    id: "very-long",
+    label: "خیلی طولانی",
+    description: "عمیق، همه‌جانبه و کامل",
+    instruction:
+      "پاسخ را بسیار کامل، عمیق و همه‌جانبه همراه با ساختار منظم، تحلیل دقیق و مثال‌های متنوع بنویس.",
+  },
+];
+
+export const MODEL_CONTEXT_OPTIONS: Array<{
+  value: number;
+  label: string;
+}> = [
+  { value: 0, label: "پیش‌فرض مدل" },
+  { value: 4096, label: "4K" },
+  { value: 8192, label: "8K" },
+  { value: 16384, label: "16K" },
+  { value: 32768, label: "32K" },
+  { value: 65536, label: "64K" },
+];
 
 export interface TonePresetOption {
   id: TonePresetId;

@@ -328,8 +328,10 @@ export interface StreamExternalChatParams {
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   systemPrompt?: string;
   maxOutputTokens?: number;
+  modelContextTokens?: number;
   temperature?: number;
   enableThinking?: boolean;
+  useStreaming?: boolean;
   onModelDetected?: (info: {
     model: string;
     providerType?: ServerProviderType;
@@ -410,20 +412,29 @@ export async function streamExternalChat(
   }
 
   const ollamaOptions: Record<string, number> = {};
-  if (typeof params.maxOutputTokens === "number") {
-    ollamaOptions.num_predict = params.maxOutputTokens;
+  if (typeof params.maxOutputTokens === "number" && params.maxOutputTokens > 0) {
+    ollamaOptions.num_predict = Math.round(params.maxOutputTokens);
+  }
+  if (typeof params.modelContextTokens === "number" && params.modelContextTokens > 0) {
+    ollamaOptions.num_ctx = Math.round(params.modelContextTokens);
   }
   if (typeof params.temperature === "number") {
     ollamaOptions.temperature = params.temperature;
   }
 
+  const useStreaming = Boolean(params.useStreaming);
+  const maxTokensForOpenAI =
+    typeof params.maxOutputTokens === "number" && params.maxOutputTokens > 0
+      ? Math.round(params.maxOutputTokens)
+      : undefined;
+
   const bodyPayload = isOpenAI
     ? {
         model,
         messages: formattedMessages,
-        stream: true,
-        ...(typeof params.maxOutputTokens === "number"
-          ? { max_tokens: params.maxOutputTokens }
+        stream: useStreaming,
+        ...(maxTokensForOpenAI !== undefined
+          ? { max_tokens: maxTokensForOpenAI }
           : {}),
         ...(typeof params.temperature === "number"
           ? { temperature: params.temperature }
@@ -432,7 +443,7 @@ export async function streamExternalChat(
     : {
         model,
         messages: formattedMessages,
-        stream: true,
+        stream: useStreaming,
         think: enableThinking,
         ...(Object.keys(ollamaOptions).length > 0
           ? { options: ollamaOptions }

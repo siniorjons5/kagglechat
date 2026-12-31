@@ -8,8 +8,10 @@ import type {
 } from "./types.ts";
 
 function clampMaxOutputTokens(value?: number): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  return Math.min(8192, Math.max(256, Math.round(value)));
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
+  return Math.min(65536, Math.max(64, Math.round(value)));
 }
 
 function isSafeHttpUrl(rawUrl: string): boolean {
