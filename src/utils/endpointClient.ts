@@ -490,60 +490,156 @@ export async function streamExternalChat(
     ollamaOptions.temperature = params.temperature;
   }
 
+  // Keep Ollama options clean by default — strong repeat_penalty (>1.12)
+  // breaks Persian subwords on models like gemma-4-abliterated and causes
+  // random foreign token leakage (e.g. get/set/hoặc/으로).
   const useStreaming = Boolean(params.useStreaming);
   const maxTokensForOpenAI =
     typeof params.maxOutputTokens === "number" && params.maxOutputTokens > 0
       ? Math.round(params.maxOutputTokens)
       : undefined;
 
-  const bodyPayload = isOpenAI
-    ? {
-        model,
-        messages: formattedOpenAIMessages,
-        stream: useStreaming,
-        ...(maxTokensForOpenAI !== undefined
-          ? { max_tokens: maxTokensForOpenAI }
-          : {}),
-        ...(typeof params.temperature === "number"
-          ? { temperature: params.temperature }
-          : {}),
-      }
-    : {
-        model,
-        messages: formattedOllamaMessages,
-        stream: useStreaming,
-        think: enableThinking,
-        ...(Object.keys(ollamaOptions).length > 0
-          ? { options: ollamaOptions }
-          : {}),
-      };
+  const buildBodyPayload = (overrideOllamaOptions?: Record<string, number>) => {
+    const mergedOllamaOptions = overrideOllamaOptions
+      ? { ...ollamaOptions, ...overrideOllamaOptions }
+      : ollamaOptions;
 
-  let response: Response;
-  try {
-    response = await fetch(targetUrl, {
+    return isOpenAI
+      ? {
+          model,
+          messages: formattedOpenAIMessages,
+          stream: useStreaming,
+          ...(maxTokensForOpenAI !== undefined
+            ? { max_tokens: maxTokensForOpenAI }
+            : {}),
+          ...(typeof params.temperature === "number"
+            ? { temperature: params.temperature }
+            : {}),
+        }
+      : {
+          model,
+          messages: formattedOllamaMessages,
+          stream: useStreaming,
+          think: enableThinking,
+          ...(Object.keys(mergedOllamaOptions).length > 0
+            ? { options: mergedOllamaOptions }
+            : {}),
+        };
+  };
+
+  const isWebOrigin =
+    typeof window !== "undefined" &&
+    (window.location.protocol === "http:" ||
+      window.location.protocol === "https:");
+
+  const executeDirectPost = (payload: unknown) =>
+    fetch(targetUrl, {
       method: "POST",
       headers: buildEndpointHeaders(targetUrl, true),
-      body: JSON.stringify(bodyPayload),
+      body: JSON.stringify(payload),
       signal: params.signal,
     });
-  } catch (error) {
-    if (params.signal.aborted) return;
-    const message = error instanceof Error ? error.message : String(error);
-    params.onEvent({
-      type: "error",
-      message: `خطای شبکه در اتصال به ${targetUrl}: ${message}`,
+
+  const executeProxyPost = (payload: unknown) =>
+    fetch("/api/external-proxy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: targetUrl,
+        method: "POST",
+        payload,
+      }),
+      signal: params.signal,
     });
-    return;
-  }
+
+  const executePost = async (payload: unknown): Promise<Response | null> => {
+    // In web preview (not Electron file://), prefer the same-origin Express proxy
+    // for image/external POSTs to eliminate slow CORS preflights and Failed to fetch drops.
+    if (isWebOrigin) {
+      try {
+        const proxyRes = await executeProxyPost(payload);
+        // Only fall back to direct fetch if this host doesn't mount /api/external-proxy
+        if (proxyRes.status !== 404) {
+          return proxyRes;
+        }
+      } catch (proxyError) {
+        if (params.signal.aborted) return null;
+        try {
+          return await executeDirectPost(payload);
+        } catch (directError) {
+          if (params.signal.aborted) return null;
+          const proxyMsg =
+            proxyError instanceof Error ? proxyError.message : String(proxyError);
+          const directMsg =
+            directError instanceof Error
+              ? directError.message
+              : String(directError);
+          params.onEvent({
+            type: "error",
+            message: `خطای شبکه در اتصال به ${targetUrl}: ${directMsg}\n(پراکسی داخلی: ${proxyMsg})`,
+          });
+          return null;
+        }
+      }
+    }
+
+    try {
+      return await executeDirectPost(payload);
+    } catch (directError) {
+      if (params.signal.aborted) return null;
+      const message =
+        directError instanceof Error ? directError.message : String(directError);
+      params.onEvent({
+        type: "error",
+        message: `خطای شبکه در اتصال به ${targetUrl}: ${message}`,
+      });
+      return null;
+    }
+  };
+
+  let response = await executePost(buildBodyPayload());
+  if (!response) return;
 
   if (!response.ok) {
-    const rawBody = await response.text().catch(() => "");
-    const snippet = truncateErrorBody(rawBody, 600);
-    params.onEvent({
-      type: "error",
-      message: `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""} از ${targetUrl}${snippet ? `\n${snippet}` : ""}`,
-    });
-    return;
+    let rawBody = await response.text().catch(() => "");
+    const isRepeatLimitError =
+      !isOpenAI &&
+      response.status === 500 &&
+      /token repeat limit/i.test(rawBody);
+
+    // Automatically retry once with a gentle repeat_penalty so Persian stays readable
+    if (isRepeatLimitError && !params.signal.aborted) {
+      const retryTemp = Math.min(
+        0.9,
+        Math.max(0.75, (params.temperature ?? 0.7) + 0.1)
+      );
+      const retryResponse = await executePost(
+        buildBodyPayload({
+          temperature: retryTemp,
+          repeat_penalty: 1.08,
+          repeat_last_n: 64,
+        })
+      );
+      if (!retryResponse) return;
+      if (retryResponse.ok) {
+        response = retryResponse;
+      } else {
+        rawBody = await retryResponse.text().catch(() => rawBody);
+        response = retryResponse;
+      }
+    }
+
+    if (!response.ok) {
+      const snippet = truncateErrorBody(rawBody, 600);
+      const repeatHint = /token repeat limit/i.test(rawBody)
+        ? "\n\nراهنما: مدل روی سرور Ollama وارد حلقه تکرار توکن شد (در مدل‌های abliterated هنگام تولید فارسی رخ می‌دهد). می‌توانید دما (Temperature) را روی 0.7 تا 0.85 بگذارید یا از مدل غیر-abliterated (مثل نسخه رسمی gemma3/gemma4 یا qwen2.5vl) استفاده کنید."
+        : "";
+      params.onEvent({
+        type: "error",
+        message: `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""} از ${targetUrl}${snippet ? `\n${snippet}` : ""}${repeatHint}`,
+      });
+      return;
+    }
   }
 
   const contentType = (response.headers.get("content-type") ?? "").toLowerCase();

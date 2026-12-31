@@ -6,7 +6,10 @@ import type {
   PerChatSettings,
 } from "../types/chat.ts";
 
-function formatCurrentDateContext(now = new Date()): string {
+export function getCurrentDateStrings(now = new Date()): {
+  shamsi: string;
+  gregorian: string;
+} {
   try {
     const persianParts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
       weekday: "long",
@@ -31,10 +34,15 @@ function formatCurrentDateContext(now = new Date()): string {
       minute: "2-digit",
     }).format(now);
 
-    return `[تاریخ و ساعت دقیق سیستم کاربر]\nامروز به تاریخ شمسی: ${shamsi}\nامروز به تاریخ میلادی: ${gregorian}\nاگر کاربر درباره تاریخ امروز، دیروز، فردا یا روز هفته پرسید، دقیقاً از همین تاریخ واقعی استفاده کن و هرگز مقدار جایگزین یا فرضی ننویس.`;
+    return { shamsi, gregorian };
   } catch {
-    return `[تاریخ دقیق سیستم کاربر]\n${now.toISOString()}`;
+    return { shamsi: now.toISOString().slice(0, 10), gregorian: now.toISOString() };
   }
+}
+
+function formatCurrentDateContext(now = new Date()): string {
+  const { shamsi, gregorian } = getCurrentDateStrings(now);
+  return `[تاریخ و ساعت دقیق سیستم کاربر]\nامروز به تاریخ شمسی: ${shamsi}\nامروز به تاریخ میلادی: ${gregorian}\nاگر کاربر درباره تاریخ امروز، دیروز، فردا یا روز هفته پرسید، دقیقاً از همین تاریخ واقعی استفاده کن و هرگز مقدار جایگزین یا فرضی ننویس.`;
 }
 
 /**

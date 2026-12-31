@@ -25,6 +25,20 @@ export interface SourceCitation {
   title?: string;
 }
 
+export type SearchTimeLimit = "d" | "w" | "m" | "";
+
+export interface WebSearchMeta {
+  status: "ok" | "error";
+  phase?: "planning" | "searching" | "reading";
+  query?: string;
+  timelimit?: SearchTimeLimit;
+  count?: number;
+  readCount?: number;
+  plannerUsed?: boolean;
+  filteredSpamCount?: number;
+  error?: string;
+}
+
 export interface StreamMetrics {
   evalCount?: number;
   evalDurationNs?: number;
@@ -108,6 +122,7 @@ export interface ChatMessage {
   tokensPerSec?: number;
   metricsSource?: "server" | "estimated";
   sources?: SourceCitation[];
+  webSearchMeta?: WebSearchMeta;
   attachments?: ChatAttachment[];
   error?: boolean;
   isStreaming?: boolean;
@@ -118,5 +133,6 @@ export type StreamEvent =
   | { type: "thinking"; text: string }
   | { type: "metrics"; metrics: StreamMetrics }
   | { type: "sources"; sources: SourceCitation[] }
+  | { type: "web-search-status"; meta: WebSearchMeta }
   | { type: "done" }
   | { type: "error"; message: string };

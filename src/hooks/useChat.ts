@@ -64,6 +64,7 @@ export interface SendMessageOptions {
   globalMemory: GlobalMemoryItem[];
   perChatSettings: PerChatSettings;
   activeServer?: ServerProfile | null;
+  searchUrl?: string;
   onModelDetected?: (info: {
     model: string;
     providerType?: ServerProfile["providerType"];
@@ -238,14 +239,17 @@ export function useChat() {
         options.perChatSettings
       );
 
+      const isWebOrigin =
+        typeof window !== "undefined" &&
+        (window.location.protocol === "http:" ||
+          window.location.protocol === "https:");
+
       // Strict systemInstruction order:
       // [Current Date/Time] + [Active Global Memory] + [Per-Chat Memory] + [Tone & Custom Instruction]
       const systemPrompt = composeSystemInstruction({
         globalMemory: options.globalMemory,
         perChatSettings: options.perChatSettings,
-        isExternalServer: Boolean(
-          options.activeServer && options.activeServer.providerType !== "gemini"
-        ),
+        isExternalServer: false,
       });
 
       streamMetaRef.current = {
@@ -401,6 +405,7 @@ export function useChat() {
           modelContextTokens: options.perChatSettings.modelContextTokens,
           temperature: options.perChatSettings.temperature,
           useWebSearch: options.perChatSettings.useWebSearch,
+          searchUrl: options.searchUrl,
           enableThinking: Boolean(options.perChatSettings.enableThinking),
           useStreaming: options.perChatSettings.externalStreamMode === "stream",
           onModelDetected: options.onModelDetected,
@@ -428,6 +433,14 @@ export function useChat() {
                 prev.map((msg) =>
                   msg.id === assistantMessageId
                     ? { ...msg, sources: event.sources }
+                    : msg
+                )
+              );
+            } else if (event.type === "web-search-status") {
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantMessageId
+                    ? { ...msg, webSearchMeta: event.meta }
                     : msg
                 )
               );

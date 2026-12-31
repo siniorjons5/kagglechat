@@ -1,6 +1,7 @@
 import {
   CheckCircle2,
   Download,
+  Globe,
   Image as ImageIcon,
   Loader2,
   MessageSquare,
@@ -20,10 +21,16 @@ import type {
   ServerProfile,
   ServerProviderType,
 } from "../types/workspace.ts";
+import {
+  fetchKaggleWebSearch,
+  resolveSearchBaseUrl,
+} from "../utils/searchClient.ts";
 
 interface ServersViewProps {
   servers: ServerProfile[];
   activeIds: ActiveServerMap;
+  searchUrl: string;
+  onChangeSearchUrl: (url: string) => void;
   onAdd: (input: ServerFormInput) => void;
   onUpdate: (id: string, input: ServerFormInput) => void;
   onDelete: (id: string) => void;
@@ -50,6 +57,8 @@ const PROVIDER_LABELS: Record<ServerProviderType, string> = {
 export function ServersView({
   servers,
   activeIds,
+  searchUrl,
+  onChangeSearchUrl,
   onAdd,
   onUpdate,
   onDelete,
@@ -62,7 +71,49 @@ export function ServersView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<ServerFormInput>(EMPTY_FORM);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isTestingSearch, setIsTestingSearch] = useState(false);
+  const [searchTestResult, setSearchTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeTextServer = servers.find(
+    (s) => s.id === activeIds.text && s.providerType !== "gemini"
+  );
+  const fallbackSearchBase = activeTextServer
+    ? resolveSearchBaseUrl(activeTextServer.endpoint)
+    : "";
+  const effectiveSearchBase = resolveSearchBaseUrl(searchUrl) || fallbackSearchBase;
+
+  const handleTestSearch = async () => {
+    if (!effectiveSearchBase || isTestingSearch) {
+      setSearchTestResult({
+        ok: false,
+        message: "ابتدا آدرس سرور جستجو (Search URL) یا یک سرور متنی فعال تنظیم کنید.",
+      });
+      return;
+    }
+    setIsTestingSearch(true);
+    setSearchTestResult(null);
+    const outcome = await fetchKaggleWebSearch({
+      searchUrl: effectiveSearchBase,
+      query: "today date",
+      maxResults: 3,
+    });
+    setIsTestingSearch(false);
+    if (outcome.ok) {
+      setSearchTestResult({
+        ok: true,
+        message: `اتصال موفق (${outcome.results.length} نتیجه از سرور جستجو دریافت شد)`,
+      });
+    } else {
+      setSearchTestResult({
+        ok: false,
+        message: outcome.error || "خطا در تست سرور جستجو.",
+      });
+    }
+  };
 
   const openCreateForm = (defaultCategory: ServerCategory = "text") => {
     setEditingId(null);
@@ -521,6 +572,83 @@ export function ServersView({
             )}
           </section>
         )}
+        {/* Web Search Server (Kaggle DuckDuckGo /search) */}
+        <section className="space-y-3 rounded-xl border border-white/[0.08] bg-[#12151a] p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-medium text-[#e2e8f0]">
+              <Globe className="h-4 w-4 text-teal-300" aria-hidden="true" />
+              <h2>سرور جستجوی وب برای Ollama / کگل (Search URL)</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleTestSearch()}
+              disabled={isTestingSearch}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/[0.1] bg-[#181c23] px-3 text-xs font-medium text-[#e2e8f0] transition-colors hover:border-white/[0.2] hover:bg-[#1f242e] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${isTestingSearch ? "animate-spin" : ""}`}
+                aria-hidden="true"
+              />
+              <span>تست جستجو</span>
+            </button>
+          </div>
+
+          <p className="text-xs leading-6 text-[#8b93a1]">
+            لینک دوم <span dir="ltr" className="font-mono">trycloudflare.com</span> ساخته‌شده روی کگل برای{" "}
+            <span dir="ltr" className="font-mono">/search</span> را وارد کنید (در{" "}
+            <span dir="ltr" className="font-mono">localStorage</span> ذخیره می‌شود). اگر این فیلد خالی
+            بماند، به‌صورت خودکار از همان آدرس سرور متنی فعال استفاده می‌شود.
+          </p>
+
+          <input
+            dir="ltr"
+            type="url"
+            value={searchUrl}
+            onChange={(e) => {
+              onChangeSearchUrl(e.target.value);
+              setSearchTestResult(null);
+            }}
+            placeholder={
+              fallbackSearchBase
+                ? `پیش‌فرض خودکار: ${fallbackSearchBase}`
+                : "https://your-search-tunnel.trycloudflare.com"
+            }
+            aria-label="آدرس سرور جستجو (Search URL)"
+            className="h-10 w-full rounded-lg border border-white/[0.1] bg-[#0b0d10] px-3 font-mono text-xs text-[#f1f5f9] placeholder:text-[#5c6472] focus:border-teal-400/50 focus:outline-none"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+            {effectiveSearchBase ? (
+              <span
+                dir="ltr"
+                className="max-w-full truncate rounded-md bg-white/[0.04] px-2 py-0.5 font-mono text-[10.5px] text-[#9aa1ad]"
+              >
+                GET {effectiveSearchBase}/search?q=...&amp;max_results=5&amp;timelimit=...
+                {searchUrl.trim() ? "" : " (از سرور اصلی)"}
+                {/ngrok/i.test(effectiveSearchBase) ? " (+ngrok header)" : ""}
+              </span>
+            ) : (
+              <span className="text-[#6b7280]">
+                هنوز آدرس سرور جستجو وارد نشده است.
+              </span>
+            )}
+
+            {searchTestResult ? (
+              <span
+                className={`inline-flex items-center gap-1.5 ${
+                  searchTestResult.ok ? "text-emerald-300" : "text-rose-300"
+                }`}
+              >
+                {searchTestResult.ok ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <XCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+                <span>{searchTestResult.message}</span>
+              </span>
+            ) : null}
+          </div>
+        </section>
       </div>
     </div>
   );

@@ -7,6 +7,7 @@ import {
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  Globe,
   Image as ImageIcon,
   Lightbulb,
 } from "lucide-react";
@@ -128,6 +129,61 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <div className="msg-enter group flex justify-end">
       <div className="w-full max-w-[94%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-[#12151a] px-4 py-3.5 sm:max-w-[86%] sm:px-5">
+        {message.webSearchMeta ? (() => {
+          const meta = message.webSearchMeta;
+          const timeLabel =
+            meta.timelimit === "d"
+              ? "۲۴ ساعت اخیر"
+              : meta.timelimit === "w"
+                ? "هفته اخیر"
+                : meta.timelimit === "m"
+                  ? "ماه اخیر"
+                  : "";
+          if (meta.status === "ok") {
+            return (
+              <div className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-teal-400/25 bg-teal-500/10 px-2.5 py-1 text-[11px] font-medium text-teal-200">
+                <Globe
+                  className={`h-3 w-3 shrink-0 ${meta.phase ? "animate-pulse" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>
+                  {meta.phase === "planning"
+                    ? "در حال تحلیل سؤال و انتخاب عبارت جستجو..."
+                    : meta.phase === "searching"
+                      ? `در حال جستجو در وب${meta.query ? `: «${meta.query}»` : "..."}${timeLabel ? ` (${timeLabel})` : ""}`
+                      : meta.phase === "reading"
+                        ? `در حال ورود و خواندن متن ${meta.count ?? 0} سایت...`
+                        : meta.count && meta.count > 0
+                          ? typeof meta.readCount === "number"
+                            ? meta.readCount > 0
+                              ? `${meta.count} نتیجه جستجو · متن ${meta.readCount} سایت خوانده شد`
+                              : `${meta.count} نتیجه جستجو (متن صفحات در دسترس نبود، فقط خلاصه)`
+                            : `${meta.count} نتیجه جستجوی وب`
+                          : meta.filteredSpamCount && meta.filteredSpamCount > 0
+                            ? `نتیجه مرتبطی یافت نشد (${meta.filteredSpamCount} نتیجه بی‌ربط فیلتر شد)`
+                            : "جستجوی وب انجام شد (نتیجه‌ای پیدا نشد)"}
+                </span>
+                {!meta.phase && meta.query ? (
+                  <span className="text-[10.5px] font-normal text-teal-100/80">
+                    «{meta.query}»{timeLabel ? ` · ${timeLabel}` : ""}
+                    {meta.count && meta.count > 0 && meta.filteredSpamCount
+                      ? ` · ${meta.filteredSpamCount} بی‌ربط حذف شد`
+                      : ""}
+                  </span>
+                ) : null}
+              </div>
+            );
+          }
+          return (
+            <div className="mb-2.5 flex items-start gap-1.5 rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-amber-200">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+              <span className="break-words">
+                خطای جستجوی وب: {meta.error || "نامشخص"}
+              </span>
+            </div>
+          );
+        })() : null}
+
         {hasThinking ? (
           <div className="mb-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#161a21]">
             <button

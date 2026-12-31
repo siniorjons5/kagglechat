@@ -19,6 +19,7 @@ export const STORAGE_KEYS = {
   activeServers: "farsi_chat_active_servers_v1",
   snippets: "farsi_chat_snippets_v1",
   whisperUrl: "farsi_chat_whisper_url_v1",
+  searchUrl: "farsi_chat_search_url_v1",
 } as const;
 
 export const DEFAULT_CHAT_SETTINGS: ChatSettings = {

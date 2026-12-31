@@ -19,6 +19,10 @@ import { useSnippets } from "./hooks/useSnippets.ts";
 import type { ChatAttachment } from "./types/chat.ts";
 import type { AppView } from "./types/workspace.ts";
 import {
+  loadStoredSearchUrl,
+  saveStoredSearchUrl,
+} from "./utils/searchClient.ts";
+import {
   loadStoredWhisperUrl,
   resolveWhisperBaseUrl,
   saveStoredWhisperUrl,
@@ -30,6 +34,9 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [whisperUrl, setWhisperUrl] = useState<string>(() =>
     loadStoredWhisperUrl()
+  );
+  const [searchUrl, setSearchUrl] = useState<string>(() =>
+    loadStoredSearchUrl()
   );
   const [pendingTranscribeFile, setPendingTranscribeFile] = useState<File | null>(
     null
@@ -58,6 +65,11 @@ export default function App() {
   const handleChangeWhisperUrl = (nextUrl: string) => {
     setWhisperUrl(nextUrl);
     saveStoredWhisperUrl(nextUrl);
+  };
+
+  const handleChangeSearchUrl = (nextUrl: string) => {
+    setSearchUrl(nextUrl);
+    saveStoredSearchUrl(nextUrl);
   };
 
   const handleOpenTranscribe = (file?: File) => {
@@ -118,6 +130,7 @@ export default function App() {
       globalMemory: globalMemoryStore.items,
       perChatSettings: perChatStore.currentSettings,
       activeServer: serverStore.activeTextServer,
+      searchUrl,
       onModelDetected: activeServerId
         ? (info) => serverStore.updateDetectedServerMeta(activeServerId, info)
         : undefined,
@@ -182,6 +195,7 @@ export default function App() {
                 maxInputTokens={perChatStore.currentSettings.maxInputTokens}
                 whisperBaseUrl={resolvedWhisperBaseUrl}
                 isExternalServer={Boolean(fallbackServerEndpoint)}
+                hasSearchUrl={Boolean(searchUrl.trim())}
                 pendingDraft={pendingChatDraft}
                 onConsumeDraft={() => setPendingChatDraft(null)}
                 onOpenTranscribe={handleOpenTranscribe}
@@ -218,6 +232,8 @@ export default function App() {
             <ServersView
               servers={serverStore.servers}
               activeIds={serverStore.activeIds}
+              searchUrl={searchUrl}
+              onChangeSearchUrl={handleChangeSearchUrl}
               onAdd={serverStore.addServer}
               onUpdate={serverStore.updateServer}
               onDelete={serverStore.deleteServer}

@@ -16,6 +16,7 @@ const PDF_RENDER_MAX_DIMENSION = 1400;
 
 export interface ParsedFileResult {
   type: ChatAttachment["type"];
+  mimeType?: string;
   extractedText?: string;
   extractedImages?: ExtractedPageImage[];
   data?: string;
@@ -370,16 +371,92 @@ async function parsePdfFile(file: File): Promise<ParsedFileResult> {
   }
 }
 
+const VISION_IMAGE_MAX_DIMENSION = 1024;
+const VISION_IMAGE_JPEG_QUALITY = 0.88;
+
+/**
+ * Normalizes uploaded images (especially huge RGBA PNGs or WebP screenshots)
+ * to a clean RGB JPEG <= 1024px on a white background so Ollama/llama.cpp
+ * Vision encoders avoid token-repeat loops and upload faster over tunnels.
+ */
+async function normalizeImageForVision(
+  file: File
+): Promise<{ dataUrl?: string; mimeType: string }> {
+  const rawDataUrl = await readFileAsDataUrl(file);
+  if (!rawDataUrl) {
+    return { dataUrl: undefined, mimeType: file.type || "image/png" };
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Image decode failed"));
+      el.src = rawDataUrl;
+    });
+
+    const width = img.naturalWidth || img.width;
+    const height = img.naturalHeight || img.height;
+    if (!width || !height) {
+      return { dataUrl: rawDataUrl, mimeType: file.type || "image/png" };
+    }
+
+    const scale = Math.min(
+      1,
+      VISION_IMAGE_MAX_DIMENSION / Math.max(width, height)
+    );
+    const targetW = Math.max(1, Math.round(width * scale));
+    const targetH = Math.max(1, Math.round(height * scale));
+
+    // Re-encode if oversized, non-JPEG (PNG alpha / WebP / GIF), or very large
+    const needsReencode =
+      scale < 1 ||
+      (file.type !== "image/jpeg" && file.type !== "image/jpg") ||
+      file.size > 800 * 1024;
+
+    if (!needsReencode) {
+      return { dataUrl: rawDataUrl, mimeType: "image/jpeg" };
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      return { dataUrl: rawDataUrl, mimeType: file.type || "image/png" };
+    }
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const jpegDataUrl = canvas.toDataURL("image/jpeg", VISION_IMAGE_JPEG_QUALITY);
+    canvas.width = 0;
+    canvas.height = 0;
+
+    return {
+      dataUrl: jpegDataUrl || rawDataUrl,
+      mimeType: jpegDataUrl ? "image/jpeg" : file.type || "image/png",
+    };
+  } catch {
+    return { dataUrl: rawDataUrl, mimeType: file.type || "image/png" };
+  }
+}
+
 export async function parseAttachmentFile(file: File): Promise<ParsedFileResult> {
   const type = classifyFile(file);
 
   try {
     if (type === "image") {
-      const previewUrl = await readFileAsDataUrl(file);
+      const normalized = await normalizeImageForVision(file);
+      const base64Data = normalized.dataUrl
+        ? stripDataUrlPrefix(normalized.dataUrl)
+        : undefined;
       return {
         type: "image",
-        previewUrl,
-        data: previewUrl ? stripDataUrlPrefix(previewUrl) : undefined,
+        mimeType: normalized.mimeType,
+        previewUrl: normalized.dataUrl,
+        data: base64Data,
       };
     }
 
