@@ -76,6 +76,7 @@ export default function App() {
         <TopBar
           activeView={activeView}
           elapsedMs={chat.timer.elapsedMs}
+          startedAtMs={chat.timer.startedAtMs}
           formattedTime={chat.timer.formattedTime}
           isTimerRunning={chat.timer.isRunning}
           hasRecordedTime={chat.timer.hasRecorded}

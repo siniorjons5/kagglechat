@@ -8,7 +8,7 @@ import {
   Image as ImageIcon,
   Lightbulb,
 } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import {
   formatMilliseconds,
   formatSeconds,
@@ -20,7 +20,9 @@ interface MessageBubbleProps {
   message: ChatMessage;
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+}: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [isThinkingOpen, setIsThinkingOpen] = useState(false);
   const isUser = message.role === "user";
@@ -231,4 +233,4 @@ export function MessageBubble({ message }: MessageBubbleProps) {
       </div>
     </div>
   );
-}
+});

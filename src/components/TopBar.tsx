@@ -6,12 +6,17 @@ import {
   SquarePen,
   Timer,
 } from "lucide-react";
-import { formatMilliseconds } from "../hooks/useResponseTimer.ts";
+import { useEffect, useState } from "react";
+import {
+  formatMilliseconds,
+  formatSeconds,
+} from "../hooks/useResponseTimer.ts";
 import type { AppView, ServerProfile } from "../types/workspace.ts";
 
 interface TopBarProps {
   activeView: AppView;
   elapsedMs: number;
+  startedAtMs: number | null;
   formattedTime: string;
   isTimerRunning: boolean;
   hasRecordedTime: boolean;
@@ -41,9 +46,65 @@ function statusDotClass(server: ServerProfile | null): string {
   return "bg-[#6b7280]";
 }
 
+function LiveTimerDisplay({
+  startedAtMs,
+  elapsedMs,
+  formattedTime,
+  isTimerRunning,
+  hasRecordedTime,
+}: {
+  startedAtMs: number | null;
+  elapsedMs: number;
+  formattedTime: string;
+  isTimerRunning: boolean;
+  hasRecordedTime: boolean;
+}) {
+  const [liveMs, setLiveMs] = useState(elapsedMs);
+
+  useEffect(() => {
+    if (!isTimerRunning || startedAtMs === null) {
+      setLiveMs(elapsedMs);
+      return;
+    }
+
+    const tick = () => {
+      setLiveMs(Math.max(0, performance.now() - startedAtMs));
+    };
+    tick();
+    const id = window.setInterval(tick, 100);
+    return () => window.clearInterval(id);
+  }, [isTimerRunning, startedAtMs, elapsedMs]);
+
+  const displayMs = isTimerRunning ? liveMs : elapsedMs;
+
+  return (
+    <div
+      className={`flex items-center gap-1.5 text-xs font-medium transition-colors duration-150 ${
+        isTimerRunning
+          ? "text-teal-300"
+          : hasRecordedTime
+            ? "text-[#cbd5e1]"
+            : "text-[#6b7280]"
+      }`}
+      aria-live="polite"
+      aria-label="زمان پاسخ‌دهی"
+      title={`زمان پاسخ‌دهی: ${formatMilliseconds(displayMs)}`}
+    >
+      <Timer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span
+        dir="ltr"
+        className="font-mono text-[13px] tabular-nums tracking-tight whitespace-nowrap"
+      >
+        {isTimerRunning ? formatSeconds(displayMs) : formattedTime}
+      </span>
+    </div>
+  );
+}
+
 export function TopBar({
   activeView,
   elapsedMs,
+  startedAtMs,
   formattedTime,
   isTimerRunning,
   hasRecordedTime,
@@ -109,26 +170,13 @@ export function TopBar({
       <div className="flex shrink-0 items-center gap-3">
         {activeView === "chat" ? (
           <>
-            <div
-              className={`flex items-center gap-1.5 text-xs font-medium transition-colors duration-150 ${
-                isTimerRunning
-                  ? "text-teal-300"
-                  : hasRecordedTime
-                    ? "text-[#cbd5e1]"
-                    : "text-[#6b7280]"
-              }`}
-              aria-live="polite"
-              aria-label="زمان پاسخ‌دهی"
-              title={`زمان پاسخ‌دهی: ${formatMilliseconds(elapsedMs)}`}
-            >
-              <Timer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span
-                dir="ltr"
-                className="font-mono text-[13px] tabular-nums tracking-tight whitespace-nowrap"
-              >
-                {formattedTime}
-              </span>
-            </div>
+            <LiveTimerDisplay
+              startedAtMs={startedAtMs}
+              elapsedMs={elapsedMs}
+              formattedTime={formattedTime}
+              isTimerRunning={isTimerRunning}
+              hasRecordedTime={hasRecordedTime}
+            />
 
             <span className="h-4 w-px bg-white/[0.1]" aria-hidden="true" />
 

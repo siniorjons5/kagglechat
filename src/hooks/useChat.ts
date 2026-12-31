@@ -94,9 +94,20 @@ export function useChat() {
     accumulatedText: "",
     accumulatedThinking: "",
   });
+  const flushTimerRef = useRef<number | null>(null);
   const timer = useResponseTimer();
 
+  const clearScheduledFlush = useCallback(() => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+  }, []);
+
+  // Only persist completed message history — never block the main thread with
+  // synchronous JSON.stringify + localStorage writes on every streamed token.
   useEffect(() => {
+    if (isStreaming) return;
     try {
       const toPersist = messages.map((m) => ({
         ...m,
@@ -109,9 +120,10 @@ export function useChat() {
     } catch {
       // Ignore storage quota errors cleanly.
     }
-  }, [messages]);
+  }, [messages, isStreaming]);
 
   const stopGenerating = useCallback(() => {
+    clearScheduledFlush();
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -154,6 +166,8 @@ export function useChat() {
         msg.isStreaming
           ? {
               ...msg,
+              content: meta.accumulatedText || msg.content,
+              thinking: meta.accumulatedThinking || msg.thinking,
               isStreaming: false,
               durationMs,
               tokenCount,
@@ -163,7 +177,7 @@ export function useChat() {
           : msg
       )
     );
-  }, [timer]);
+  }, [clearScheduledFlush, timer]);
 
   const sendMessage = useCallback(
     async (rawText: string, options: SendMessageOptions) => {
@@ -221,9 +235,46 @@ export function useChat() {
       abortControllerRef.current = abortController;
 
       let finalized = false;
+      const flushAssistantStreamState = () => {
+        flushTimerRef.current = null;
+        if (finalized) return;
+        const meta = streamMetaRef.current;
+        const now = performance.now();
+        const genElapsed =
+          meta.firstTokenAt !== null ? now - meta.firstTokenAt : 0;
+        const liveTokens = meta.accumulatedText
+          ? estimateTokens(meta.accumulatedText)
+          : undefined;
+        const liveTps =
+          liveTokens && meta.deltaCount > 1 && genElapsed >= 50
+            ? calculateTokensPerSec(liveTokens, genElapsed)
+            : undefined;
+
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.id === assistantMessageId
+              ? {
+                  ...msg,
+                  content: meta.accumulatedText,
+                  thinking: meta.accumulatedThinking || undefined,
+                  tokenCount: liveTokens,
+                  tokensPerSec: liveTps,
+                  metricsSource: liveTps ? "estimated" : undefined,
+                }
+              : msg
+          )
+        );
+      };
+
+      const scheduleAssistantFlush = () => {
+        if (flushTimerRef.current !== null) return;
+        flushTimerRef.current = window.setTimeout(flushAssistantStreamState, 75);
+      };
+
       const finalizeAssistant = (patch?: Partial<ChatMessage>) => {
         if (finalized) return;
         finalized = true;
+        clearScheduledFlush();
         const stoppedMs = timer.stop();
         const meta = streamMetaRef.current;
         const clientTotalMs =
@@ -291,6 +342,8 @@ export function useChat() {
             msg.id === assistantMessageId
               ? {
                   ...msg,
+                  content: meta.accumulatedText,
+                  thinking: meta.accumulatedThinking || undefined,
                   ...patch,
                   isStreaming: false,
                   durationMs,
@@ -329,16 +382,7 @@ export function useChat() {
               };
             } else if (event.type === "thinking") {
               streamMetaRef.current.accumulatedThinking += event.text;
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? {
-                        ...msg,
-                        thinking: streamMetaRef.current.accumulatedThinking,
-                      }
-                    : msg
-                )
-              );
+              scheduleAssistantFlush();
             } else if (event.type === "delta") {
               const now = performance.now();
               if (streamMetaRef.current.firstTokenAt === null) {
@@ -346,28 +390,7 @@ export function useChat() {
               }
               streamMetaRef.current.deltaCount += 1;
               streamMetaRef.current.accumulatedText += event.text;
-              const liveTokens = estimateTokens(
-                streamMetaRef.current.accumulatedText
-              );
-              const genElapsed = now - streamMetaRef.current.firstTokenAt;
-              const liveTps =
-                streamMetaRef.current.deltaCount > 1 && genElapsed >= 50
-                  ? calculateTokensPerSec(liveTokens, genElapsed)
-                  : undefined;
-
-              setMessages((prev) =>
-                prev.map((msg) =>
-                  msg.id === assistantMessageId
-                    ? {
-                        ...msg,
-                        content: streamMetaRef.current.accumulatedText,
-                        tokenCount: liveTokens,
-                        tokensPerSec: liveTps,
-                        metricsSource: "estimated",
-                      }
-                    : msg
-                )
-              );
+              scheduleAssistantFlush();
             } else if (event.type === "sources") {
               setMessages((prev) =>
                 prev.map((msg) =>
@@ -402,10 +425,11 @@ export function useChat() {
         });
       }
     },
-    [isStreaming, messages, settings, timer]
+    [clearScheduledFlush, isStreaming, messages, settings, timer]
   );
 
   const startNewChat = useCallback(() => {
+    clearScheduledFlush();
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
       abortControllerRef.current = null;
@@ -426,15 +450,16 @@ export function useChat() {
     setMessages([]);
     setIsStreaming(false);
     timer.reset();
-  }, [timer]);
+  }, [clearScheduledFlush, timer]);
 
   useEffect(() => {
     return () => {
+      clearScheduledFlush();
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
     };
-  }, []);
+  }, [clearScheduledFlush]);
 
   return {
     sessionId,

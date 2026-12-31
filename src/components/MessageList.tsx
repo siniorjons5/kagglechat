@@ -31,16 +31,29 @@ export function MessageList({ messages, isStreaming }: MessageListProps) {
 
   const lastMessage = messages[messages.length - 1];
   const lastContentLength = lastMessage?.content.length ?? 0;
+  const lastThinkingLength = lastMessage?.thinking?.length ?? 0;
+  const scrollRafRef = useRef<number | null>(null);
 
-  // Auto-scroll smoothly when new messages arrive or tokens stream while pinned near bottom.
+  // Batch auto-scroll via rAF so fast streaming never causes layout thrashing.
   useEffect(() => {
-    if (shouldStickRef.current) {
-      bottomRef.current?.scrollIntoView({
-        behavior: isStreaming ? "auto" : "smooth",
-        block: "end",
-      });
-    }
-  }, [messages.length, lastContentLength, isStreaming]);
+    if (!shouldStickRef.current) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = containerRef.current;
+      if (el && shouldStickRef.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+    });
+  }, [messages.length, lastContentLength, lastThinkingLength, isStreaming]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   // Always snap near bottom immediately when the user sends a new message.
   useEffect(() => {
