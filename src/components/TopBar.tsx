@@ -129,9 +129,18 @@ export function TopBar({
           <Menu className="h-4 w-4" aria-hidden="true" />
         </button>
 
-        <span className="truncate whitespace-nowrap text-sm font-semibold text-[#eceef2] sm:text-base">
-          {VIEW_TITLES[activeView]}
-        </span>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate whitespace-nowrap text-sm font-semibold text-[#eceef2] sm:text-base">
+            {VIEW_TITLES[activeView]}
+          </span>
+          <span
+            dir="ltr"
+            title="نسخه برنامه"
+            className="shrink-0 whitespace-nowrap rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10.5px] font-medium tabular-nums text-[#9aa1ad]"
+          >
+            {__APP_VERSION__}
+          </span>
+        </div>
 
         <button
           type="button"

@@ -5,8 +5,25 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const pkgJsonPath = path.resolve(__dirname, 'package.json');
+  const pkgVersion = (() => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf-8')) as {
+        version?: string;
+      };
+      return parsed.version?.trim() || '1.0.0';
+    } catch {
+      return '1.0.0';
+    }
+  })();
+  const runNumber = process.env.GITHUB_RUN_NUMBER?.trim();
+  const appVersion = runNumber ? `v${pkgVersion} #${runNumber}` : `v${pkgVersion}`;
+
   return {
     base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+    },
     plugins: [
       react(),
       tailwindcss(),
