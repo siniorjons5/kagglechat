@@ -125,13 +125,17 @@ export const geminiProvider: ChatProvider = {
     const maxOutputTokens = clampMaxOutputTokens(request.maxOutputTokens);
     const useWebSearch = Boolean(request.useWebSearch || request.enableWebSearch);
 
+    const enableThinking = Boolean(request.enableThinking);
+
     // Note: Sampling parameters like temperature are omitted on gemini-helium
     // per SDK guidance, while still accepted by the request contract for
-    // Ollama / OpenAI-compatible backends.
-    const generationConfig =
-      maxOutputTokens !== undefined
+    // Ollama / OpenAI-compatible backends. Thinking defaults to OFF ("minimal").
+    const generationConfig = {
+      ...(maxOutputTokens !== undefined
         ? { max_output_tokens: maxOutputTokens }
-        : undefined;
+        : {}),
+      thinking_level: enableThinking ? ("high" as const) : ("minimal" as const),
+    };
 
     const tools = useWebSearch ? [{ type: "google_search" as const }] : undefined;
 

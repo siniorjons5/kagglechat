@@ -16,6 +16,11 @@ export interface SendChatStreamParams {
   maxOutputTokens?: number;
   temperature?: number;
   useWebSearch?: boolean;
+  enableThinking?: boolean;
+  onModelDetected?: (info: {
+    model: string;
+    providerType?: ServerProfile["providerType"];
+  }) => void;
   attachments?: ChatAttachment[];
   signal: AbortSignal;
   onEvent: (event: StreamEvent) => void;
@@ -31,6 +36,7 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
   const useWebSearch = Boolean(
     params.useWebSearch ?? params.settings.enableWebSearch
   );
+  const enableThinking = Boolean(params.enableThinking);
 
   // Direct external server routing (Ollama / OpenAI-compatible tunnels)
   if (params.activeServer && params.activeServer.providerType !== "gemini") {
@@ -47,6 +53,8 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
         params.systemPrompt || params.settings.systemPrompt || undefined,
       maxOutputTokens,
       temperature: params.temperature,
+      enableThinking,
+      onModelDetected: params.onModelDetected,
       signal: params.signal,
       onEvent: params.onEvent,
     });
@@ -70,6 +78,7 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
         temperature: params.temperature,
         useWebSearch,
         enableWebSearch: useWebSearch,
+        enableThinking,
         localEndpoint: params.settings.localEndpoint || undefined,
         attachments: params.attachments,
       }),

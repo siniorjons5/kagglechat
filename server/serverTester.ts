@@ -135,10 +135,8 @@ async function validateExternalEndpoint(rawUrl: string): Promise<string> {
 }
 
 function buildHeaders(url: string): Record<string, string> {
-  const headers: Record<string, string> = {
-    Accept: "application/json, text/plain, */*",
-  };
-  if (url.toLowerCase().includes("ngrok")) {
+  const headers: Record<string, string> = {};
+  if (/ngrok/i.test(url)) {
     headers["ngrok-skip-browser-warning"] = "true";
   }
   return headers;
@@ -184,7 +182,7 @@ export async function testServerConnection(params: {
     };
   }
 
-  const probePaths = ["/health", "/v1/models", "/api/tags"];
+  const probePaths = ["/api/tags", "/v1/models", "/health"];
   let activeModel: string | undefined;
   const modelSet = new Set<string>();
   let anyOk = false;

@@ -48,10 +48,13 @@ export function normalizeBaseUrl(rawUrl: string): string {
  */
 export function buildEndpointHeaders(
   url: string,
-  extra: Record<string, string> = {}
+  json = true
 ): Record<string, string> {
-  const headers: Record<string, string> = { ...extra };
-  if (url.toLowerCase().includes("ngrok")) {
+  const headers: Record<string, string> = {};
+  if (json) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (/ngrok/i.test(url)) {
     headers["ngrok-skip-browser-warning"] = "true";
   }
   return headers;
@@ -63,6 +66,7 @@ export interface DirectServerTestResult {
   statusCode?: number;
   latencyMs: number;
   activeModel?: string;
+  detectedProviderType?: ServerProviderType;
   detectedModels?: string[];
   message: string;
 }
@@ -90,9 +94,7 @@ async function fetchJsonProbe(
   try {
     const response = await fetch(url, {
       method: "GET",
-      headers: buildEndpointHeaders(url, {
-        Accept: "application/json, text/plain, */*",
-      }),
+      headers: buildEndpointHeaders(url, false),
       signal: controller.signal,
     });
     window.clearTimeout(timeoutId);
@@ -132,10 +134,11 @@ async function fetchJsonProbe(
 
 /**
  * Tests connection directly against an external Ollama / OpenAI-compatible /
- * ComfyUI endpoint and auto-detects the active model in exact priority order:
- * 1) GET {baseUrl}/health -> data.model
- * 2) GET {baseUrl}/v1/models -> data.data[0].id
- * 3) GET {baseUrl}/api/tags -> data.models[0].name
+ * ComfyUI endpoint and auto-detects the active model & protocol in exact
+ * proven working order:
+ * 1) GET {baseUrl}/api/tags -> data.models[0].name (ollama)
+ * 2) GET {baseUrl}/v1/models -> data.data[0].id (openai-compatible)
+ * 3) GET {baseUrl}/health -> data.model (keeps current providerType)
  */
 export async function testExternalServerDirect(params: {
   endpoint: string;
@@ -154,10 +157,9 @@ export async function testExternalServerDirect(params: {
     };
   }
 
-  let activeModel: string | undefined;
-  const modelSet = new Set<string>();
   let anyOk = false;
   let lastStatus: number | undefined;
+  let detectedProviderType: ServerProviderType | undefined;
   const errorDetails: string[] = [];
 
   const recordError = (path: string, res: Awaited<ReturnType<typeof fetchJsonProbe>>) => {
@@ -171,48 +173,34 @@ export async function testExternalServerDirect(params: {
     }
   };
 
-  // Step 1: GET {baseUrl}/health -> data.model
-  const healthRes = await fetchJsonProbe(`${baseUrl}/health`);
-  if (healthRes.ok) {
-    anyOk = true;
-    lastStatus = healthRes.status;
-    const data = healthRes.json as { model?: unknown } | undefined;
-    if (data && typeof data.model === "string" && data.model.trim()) {
-      activeModel = data.model.trim();
-      modelSet.add(activeModel);
-    }
-  } else {
-    lastStatus = healthRes.status || lastStatus;
-    recordError("/health", healthRes);
-  }
+  const buildSuccess = (
+    activeModel: string | undefined,
+    detectedModels: string[],
+    providerType?: ServerProviderType
+  ): DirectServerTestResult => {
+    const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+    const modelNote = activeModel
+      ? ` · مدل فعال: ${activeModel}`
+      : " · مدل خودکار شناسایی نشد";
+    return {
+      ok: true,
+      baseUrl,
+      statusCode: lastStatus,
+      latencyMs,
+      activeModel,
+      detectedProviderType: providerType,
+      detectedModels: detectedModels.length > 0 ? detectedModels : undefined,
+      message: `اتصال موفق (${latencyMs}ms)${modelNote}`,
+    };
+  };
 
-  // Step 2: GET {baseUrl}/v1/models -> data.data[0].id
-  const modelsRes = await fetchJsonProbe(`${baseUrl}/v1/models`);
-  if (modelsRes.ok) {
-    anyOk = true;
-    lastStatus = modelsRes.status;
-    const data = modelsRes.json as { data?: Array<{ id?: unknown }> } | undefined;
-    if (data && Array.isArray(data.data)) {
-      for (const item of data.data) {
-        if (item && typeof item.id === "string" && item.id.trim()) {
-          modelSet.add(item.id.trim());
-        }
-      }
-      const firstId = data.data[0]?.id;
-      if (!activeModel && typeof firstId === "string" && firstId.trim()) {
-        activeModel = firstId.trim();
-      }
-    }
-  } else {
-    lastStatus = modelsRes.status || lastStatus;
-    recordError("/v1/models", modelsRes);
-  }
-
-  // Step 3: GET {baseUrl}/api/tags -> data.models[0].name
+  // Step 1: GET {baseUrl}/api/tags -> data.models[0].name (Ollama native)
   const tagsRes = await fetchJsonProbe(`${baseUrl}/api/tags`);
   if (tagsRes.ok) {
     anyOk = true;
     lastStatus = tagsRes.status;
+    detectedProviderType = "ollama";
+    const modelSet = new Set<string>();
     const data = tagsRes.json as
       | { models?: Array<{ name?: unknown; model?: unknown }> }
       | undefined;
@@ -228,9 +216,14 @@ export async function testExternalServerDirect(params: {
           modelSet.add(candidate);
         }
       }
-      const firstName = data.models[0]?.name;
-      if (!activeModel && typeof firstName === "string" && firstName.trim()) {
-        activeModel = firstName.trim();
+      const firstName =
+        typeof data.models[0]?.name === "string"
+          ? data.models[0].name.trim()
+          : typeof data.models[0]?.model === "string"
+            ? data.models[0].model.trim()
+            : "";
+      if (firstName) {
+        return buildSuccess(firstName, Array.from(modelSet), "ollama");
       }
     }
   } else {
@@ -238,22 +231,50 @@ export async function testExternalServerDirect(params: {
     recordError("/api/tags", tagsRes);
   }
 
+  // Step 2: GET {baseUrl}/v1/models -> data.data[0].id (OpenAI-compatible)
+  const modelsRes = await fetchJsonProbe(`${baseUrl}/v1/models`);
+  if (modelsRes.ok) {
+    anyOk = true;
+    lastStatus = modelsRes.status;
+    detectedProviderType = "openai-compatible";
+    const modelSet = new Set<string>();
+    const data = modelsRes.json as { data?: Array<{ id?: unknown }> } | undefined;
+    if (data && Array.isArray(data.data)) {
+      for (const item of data.data) {
+        if (item && typeof item.id === "string" && item.id.trim()) {
+          modelSet.add(item.id.trim());
+        }
+      }
+      const firstId =
+        typeof data.data[0]?.id === "string" ? data.data[0].id.trim() : "";
+      if (firstId) {
+        return buildSuccess(firstId, Array.from(modelSet), "openai-compatible");
+      }
+    }
+  } else {
+    lastStatus = modelsRes.status || lastStatus;
+    recordError("/v1/models", modelsRes);
+  }
+
+  // Step 3: GET {baseUrl}/health -> data.model (keeps current protocol)
+  const healthRes = await fetchJsonProbe(`${baseUrl}/health`);
+  if (healthRes.ok) {
+    anyOk = true;
+    lastStatus = healthRes.status;
+    const data = healthRes.json as { model?: unknown } | undefined;
+    if (data && typeof data.model === "string" && data.model.trim()) {
+      const model = data.model.trim();
+      return buildSuccess(model, [model], detectedProviderType ?? params.providerType);
+    }
+  } else {
+    lastStatus = healthRes.status || lastStatus;
+    recordError("/health", healthRes);
+  }
+
   const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
-  const detectedModels = Array.from(modelSet);
 
   if (anyOk) {
-    const modelNote = activeModel
-      ? ` · مدل فعال: ${activeModel}`
-      : " · مدل خودکار شناسایی نشد";
-    return {
-      ok: true,
-      baseUrl,
-      statusCode: lastStatus,
-      latencyMs,
-      activeModel,
-      detectedModels: detectedModels.length > 0 ? detectedModels : undefined,
-      message: `اتصال موفق (${latencyMs}ms)${modelNote}`,
-    };
+    return buildSuccess(undefined, [], detectedProviderType);
   }
 
   return {
@@ -273,13 +294,23 @@ export interface StreamExternalChatParams {
   systemPrompt?: string;
   maxOutputTokens?: number;
   temperature?: number;
+  enableThinking?: boolean;
+  onModelDetected?: (info: {
+    model: string;
+    providerType?: ServerProviderType;
+  }) => void;
   signal: AbortSignal;
   onEvent: (event: StreamEvent) => void;
 }
 
 /**
- * Streams chat completions directly to OpenAI-compatible (/v1/chat/completions)
- * or native Ollama (/api/chat) endpoints with full explicit error reporting.
+ * Streams chat completions directly to native Ollama (/api/chat) or
+ * OpenAI-compatible (/v1/chat/completions) endpoints.
+ * - Uses minimal CORS-safe headers (ngrok-skip-browser-warning only on ngrok).
+ * - Auto-detects model & protocol before sending if model is empty.
+ * - Sends top-level `think: Boolean(enableThinking)` (default false) to Ollama.
+ * - Handles both streaming (NDJSON / SSE) and non-streaming JSON responses,
+ *   extracting both thinking/reasoning text and assistant reply content.
  */
 export async function streamExternalChat(
   params: StreamExternalChatParams
@@ -293,20 +324,44 @@ export async function streamExternalChat(
     return;
   }
 
-  const model = params.model.trim();
+  let model = params.model.trim();
+  let effectiveProviderType: ServerProviderType = params.providerType;
+
   if (!model) {
-    params.onEvent({
-      type: "error",
-      message:
-        "نام مدل فعال مشخص نیست. لطفاً ابتدا در بخش «سرورها و اکانت‌ها» دکمه «تست اتصال» را بزنید تا مدل به‌صورت خودکار شناسایی شود.",
+    const detected = await testExternalServerDirect({
+      endpoint: baseUrl,
+      category: "text",
+      providerType: params.providerType,
     });
-    return;
+    if (params.signal.aborted) return;
+
+    if (detected.ok && detected.activeModel) {
+      model = detected.activeModel;
+      if (
+        detected.detectedProviderType === "ollama" ||
+        detected.detectedProviderType === "openai-compatible"
+      ) {
+        effectiveProviderType = detected.detectedProviderType;
+      }
+      params.onModelDetected?.({
+        model,
+        providerType: detected.detectedProviderType,
+      });
+    } else {
+      params.onEvent({
+        type: "error",
+        message:
+          "نام مدل مشخص نیست و شناسایی خودکار موفق نبود. لطفاً ابتدا در بخش «سرورها و اکانت‌ها» دکمه «تست اتصال» را بزنید.",
+      });
+      return;
+    }
   }
 
-  const isOpenAI = params.providerType === "openai-compatible";
+  const isOpenAI = effectiveProviderType === "openai-compatible";
   const targetUrl = isOpenAI
     ? `${baseUrl}/v1/chat/completions`
     : `${baseUrl}/api/chat`;
+  const enableThinking = Boolean(params.enableThinking);
 
   const formattedMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
   if (params.systemPrompt && params.systemPrompt.trim()) {
@@ -317,6 +372,14 @@ export async function streamExternalChat(
   }
   for (const m of params.messages) {
     formattedMessages.push({ role: m.role, content: m.content });
+  }
+
+  const ollamaOptions: Record<string, number> = {};
+  if (typeof params.maxOutputTokens === "number") {
+    ollamaOptions.num_predict = params.maxOutputTokens;
+  }
+  if (typeof params.temperature === "number") {
+    ollamaOptions.temperature = params.temperature;
   }
 
   const bodyPayload = isOpenAI
@@ -335,26 +398,17 @@ export async function streamExternalChat(
         model,
         messages: formattedMessages,
         stream: true,
-        options: {
-          ...(typeof params.maxOutputTokens === "number"
-            ? { num_predict: params.maxOutputTokens }
-            : {}),
-          ...(typeof params.temperature === "number"
-            ? { temperature: params.temperature }
-            : {}),
-        },
+        think: enableThinking,
+        ...(Object.keys(ollamaOptions).length > 0
+          ? { options: ollamaOptions }
+          : {}),
       };
 
   let response: Response;
   try {
     response = await fetch(targetUrl, {
       method: "POST",
-      headers: buildEndpointHeaders(targetUrl, {
-        "Content-Type": "application/json",
-        Accept: isOpenAI
-          ? "text/event-stream, application/json"
-          : "application/x-ndjson, application/json",
-      }),
+      headers: buildEndpointHeaders(targetUrl, true),
       body: JSON.stringify(bodyPayload),
       signal: params.signal,
     });
@@ -385,8 +439,11 @@ export async function streamExternalChat(
     const rawText = await response.text().catch(() => "");
     try {
       const json = JSON.parse(rawText) as {
-        choices?: Array<{ message?: { content?: string }; text?: string }>;
-        message?: { content?: string };
+        choices?: Array<{
+          message?: { content?: string; reasoning_content?: string };
+          text?: string;
+        }>;
+        message?: { content?: string; thinking?: string };
         response?: string;
         error?: string | { message?: string };
       };
@@ -398,12 +455,15 @@ export async function streamExternalChat(
         params.onEvent({ type: "error", message: `خطای سرور: ${errMsg}` });
         return;
       }
-      const text =
-        json.choices?.[0]?.message?.content ??
-        json.choices?.[0]?.text ??
-        json.message?.content ??
-        json.response ??
-        "";
+      const thinking = isOpenAI
+        ? (json.choices?.[0]?.message?.reasoning_content ?? "")
+        : (json.message?.thinking ?? "");
+      if (thinking) {
+        params.onEvent({ type: "thinking", text: thinking });
+      }
+      const text = isOpenAI
+        ? (json.choices?.[0]?.message?.content ?? json.choices?.[0]?.text ?? "")
+        : (json.message?.content ?? json.response ?? "");
       if (text) {
         params.onEvent({ type: "delta", text });
       }
@@ -450,10 +510,10 @@ export async function streamExternalChat(
     try {
       const parsed = JSON.parse(payloadStr) as {
         choices?: Array<{
-          delta?: { content?: string };
-          message?: { content?: string };
+          delta?: { content?: string; reasoning_content?: string };
+          message?: { content?: string; reasoning_content?: string };
         }>;
-        message?: { content?: string };
+        message?: { content?: string; thinking?: string };
         response?: string;
         done?: boolean;
         error?: string | { message?: string };
@@ -469,12 +529,21 @@ export async function streamExternalChat(
         return;
       }
 
-      const deltaText =
-        parsed.choices?.[0]?.delta?.content ??
-        parsed.message?.content ??
-        parsed.response ??
-        parsed.choices?.[0]?.message?.content ??
-        "";
+      const thinkingText = isOpenAI
+        ? (parsed.choices?.[0]?.delta?.reasoning_content ??
+          parsed.choices?.[0]?.message?.reasoning_content ??
+          "")
+        : (parsed.message?.thinking ?? "");
+
+      if (thinkingText) {
+        params.onEvent({ type: "thinking", text: thinkingText });
+      }
+
+      const deltaText = isOpenAI
+        ? (parsed.choices?.[0]?.delta?.content ??
+          parsed.choices?.[0]?.message?.content ??
+          "")
+        : (parsed.message?.content ?? parsed.response ?? "");
 
       if (deltaText) {
         params.onEvent({ type: "delta", text: deltaText });

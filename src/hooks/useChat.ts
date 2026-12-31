@@ -63,6 +63,10 @@ export interface SendMessageOptions {
   globalMemory: GlobalMemoryItem[];
   perChatSettings: PerChatSettings;
   activeServer?: ServerProfile | null;
+  onModelDetected?: (info: {
+    model: string;
+    providerType?: ServerProfile["providerType"];
+  }) => void;
 }
 
 export function useChat() {
@@ -79,10 +83,12 @@ export function useChat() {
     sendStartedAt: number;
     firstTokenAt: number | null;
     accumulatedText: string;
+    accumulatedThinking: string;
   }>({
     sendStartedAt: 0,
     firstTokenAt: null,
     accumulatedText: "",
+    accumulatedThinking: "",
   });
   const timer = useResponseTimer();
 
@@ -174,6 +180,7 @@ export function useChat() {
         sendStartedAt: performance.now(),
         firstTokenAt: null,
         accumulatedText: "",
+        accumulatedThinking: "",
       };
 
       setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
@@ -241,10 +248,24 @@ export function useChat() {
           maxOutputTokens: options.perChatSettings.maxOutputTokens,
           temperature: options.perChatSettings.temperature,
           useWebSearch: options.perChatSettings.useWebSearch,
+          enableThinking: Boolean(options.perChatSettings.enableThinking),
+          onModelDetected: options.onModelDetected,
           attachments: options.attachments,
           signal: abortController.signal,
           onEvent: (event) => {
-            if (event.type === "delta") {
+            if (event.type === "thinking") {
+              streamMetaRef.current.accumulatedThinking += event.text;
+              setMessages((prev) =>
+                prev.map((msg) =>
+                  msg.id === assistantMessageId
+                    ? {
+                        ...msg,
+                        thinking: streamMetaRef.current.accumulatedThinking,
+                      }
+                    : msg
+                )
+              );
+            } else if (event.type === "delta") {
               const now = performance.now();
               if (streamMetaRef.current.firstTokenAt === null) {
                 streamMetaRef.current.firstTokenAt = now;

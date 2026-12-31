@@ -27,6 +27,7 @@ export interface GlobalMemoryItem {
 export interface PerChatSettings {
   maxOutputTokens: number;
   useWebSearch: boolean;
+  enableThinking: boolean;
   tonePreset: TonePresetId;
   customToneInstruction: string;
   perChatMemory: string;
@@ -65,6 +66,7 @@ export interface ChatMessage {
   id: string;
   role: MessageRole;
   content: string;
+  thinking?: string;
   createdAt: number;
   durationMs?: number;
   firstTokenMs?: number;
@@ -78,6 +80,7 @@ export interface ChatMessage {
 
 export type StreamEvent =
   | { type: "delta"; text: string }
+  | { type: "thinking"; text: string }
   | { type: "sources"; sources: SourceCitation[] }
   | { type: "done" }
   | { type: "error"; message: string };

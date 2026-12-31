@@ -1,10 +1,12 @@
 import {
   AlertCircle,
   Check,
+  ChevronDown,
   Copy,
   ExternalLink,
   FileText,
   Image as ImageIcon,
+  Lightbulb,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -20,6 +22,7 @@ interface MessageBubbleProps {
 
 export function MessageBubble({ message }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
+  const [isThinkingOpen, setIsThinkingOpen] = useState(false);
   const isUser = message.role === "user";
 
   const handleCopy = async () => {
@@ -77,13 +80,46 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   }
 
   const isWaitingForFirstToken = message.isStreaming && !message.content;
+  const hasThinking = Boolean(message.thinking && message.thinking.trim());
+  const showThinkingContent =
+    hasThinking && (isThinkingOpen || isWaitingForFirstToken);
 
   return (
     <div className="msg-enter group flex justify-end">
       <div className="w-full max-w-[94%] rounded-2xl rounded-tl-md border border-white/[0.07] bg-[#12151a] px-4 py-3.5 sm:max-w-[86%] sm:px-5">
+        {hasThinking ? (
+          <div className="mb-3 overflow-hidden rounded-xl border border-white/[0.08] bg-[#161a21]">
+            <button
+              type="button"
+              onClick={() => setIsThinkingOpen((prev) => !prev)}
+              aria-expanded={showThinkingContent}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[11.5px] font-medium text-[#9aa1ad] transition-colors hover:bg-white/[0.03] hover:text-[#e2e8f0]"
+            >
+              <span className="flex items-center gap-1.5">
+                <Lightbulb className="h-3.5 w-3.5 text-teal-300/80" aria-hidden="true" />
+                <span>
+                  {isWaitingForFirstToken ? "در حال فکر کردن..." : "فکر کردن مدل"}
+                </span>
+              </span>
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                  showThinkingContent ? "rotate-180" : ""
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+
+            {showThinkingContent ? (
+              <div className="chat-scroll max-h-60 overflow-y-auto whitespace-pre-wrap break-words border-t border-white/[0.06] px-3 py-2.5 text-[12px] leading-6 text-[#8b93a1]">
+                {message.thinking}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {isWaitingForFirstToken ? (
           <div className="flex items-center gap-2 py-0.5 text-sm text-[#9aa1ad]">
-            <span>در حال نوشتن</span>
+            <span>{hasThinking ? "در حال آماده‌سازی پاسخ" : "در حال نوشتن"}</span>
             <span className="streaming-caret" aria-hidden="true" />
           </div>
         ) : (

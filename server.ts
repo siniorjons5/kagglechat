@@ -145,6 +145,7 @@ async function startServer() {
         ? Math.min(2, Math.max(0, body.temperature))
         : undefined;
     const useWebSearch = Boolean(body.useWebSearch || body.enableWebSearch);
+    const enableThinking = Boolean(body.enableThinking);
     const ollamaOptions = {
       num_predict:
         typeof body.num_predict === "number"
@@ -164,6 +165,7 @@ async function startServer() {
         temperature,
         useWebSearch,
         enableWebSearch: useWebSearch,
+        enableThinking,
         ollamaOptions,
         localEndpoint:
           typeof body.localEndpoint === "string" ? body.localEndpoint : undefined,

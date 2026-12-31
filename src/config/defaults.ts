@@ -30,6 +30,7 @@ export const DEFAULT_CHAT_SETTINGS: ChatSettings = {
 export const DEFAULT_PER_CHAT_SETTINGS: PerChatSettings = {
   maxOutputTokens: 2048,
   useWebSearch: false,
+  enableThinking: false,
   tonePreset: "professional",
   customToneInstruction: "",
   perChatMemory: "",

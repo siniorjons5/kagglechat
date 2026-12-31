@@ -36,6 +36,7 @@ export default function App() {
 
   const hasActiveCustomizations =
     perChatStore.currentSettings.useWebSearch ||
+    perChatStore.currentSettings.enableThinking ||
     perChatStore.currentSettings.perChatMemory.trim().length > 0 ||
     perChatStore.currentSettings.customToneInstruction.trim().length > 0 ||
     perChatStore.currentSettings.tonePreset !==
@@ -48,11 +49,15 @@ export default function App() {
     activeGlobalMemoryCount > 0;
 
   const handleSend = (text: string, attachments?: ChatAttachment[]) => {
+    const activeServerId = serverStore.activeTextServer?.id;
     void chat.sendMessage(text, {
       attachments,
       globalMemory: globalMemoryStore.items,
       perChatSettings: perChatStore.currentSettings,
       activeServer: serverStore.activeTextServer,
+      onModelDetected: activeServerId
+        ? (info) => serverStore.updateDetectedServerMeta(activeServerId, info)
+        : undefined,
     });
   };
 
@@ -100,6 +105,12 @@ export default function App() {
                 isStreaming={chat.isStreaming}
                 enableWebSearch={perChatStore.currentSettings.useWebSearch}
                 onToggleWebSearch={perChatStore.toggleWebSearch}
+                enableThinking={Boolean(perChatStore.currentSettings.enableThinking)}
+                onToggleThinking={() =>
+                  perChatStore.updateCurrentSettings({
+                    enableThinking: !perChatStore.currentSettings.enableThinking,
+                  })
+                }
                 onSend={handleSend}
                 onStop={chat.stopGenerating}
               />

@@ -207,6 +207,13 @@ export function useServers() {
                 ? {
                     ...s,
                     endpoint: result.baseUrl || s.endpoint,
+                    providerType:
+                      (result.detectedProviderType === "ollama" ||
+                        result.detectedProviderType === "openai-compatible") &&
+                      (s.providerType === "ollama" ||
+                        s.providerType === "openai-compatible")
+                        ? result.detectedProviderType
+                        : s.providerType,
                     model: result.activeModel || s.model,
                     activeModel: result.activeModel || s.activeModel || s.model || undefined,
                     status: result.ok ? "online" : "error",
@@ -371,6 +378,37 @@ export function useServers() {
     }
   }, []);
 
+  const updateDetectedServerMeta = useCallback(
+    (
+      id: string,
+      info: { model: string; providerType?: ServerProviderType }
+    ) => {
+      const cleanModel = info.model.trim();
+      if (!cleanModel) return;
+      setServers((prev) =>
+        prev.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                model: s.model.trim() || cleanModel,
+                activeModel: cleanModel,
+                providerType:
+                  (info.providerType === "ollama" ||
+                    info.providerType === "openai-compatible") &&
+                  (s.providerType === "ollama" ||
+                    s.providerType === "openai-compatible")
+                    ? info.providerType
+                    : s.providerType,
+                status: "online",
+                lastCheckedAt: Date.now(),
+              }
+            : s
+        )
+      );
+    },
+    []
+  );
+
   return {
     servers,
     activeIds,
@@ -381,6 +419,7 @@ export function useServers() {
     deleteServer,
     setActiveServer,
     testConnection,
+    updateDetectedServerMeta,
     importServersJson,
   };
 }

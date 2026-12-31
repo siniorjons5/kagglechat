@@ -30,6 +30,7 @@ export interface StreamChatRequest {
   temperature?: number;
   useWebSearch?: boolean;
   enableWebSearch?: boolean;
+  enableThinking?: boolean;
   localEndpoint?: string;
   ollamaOptions?: OllamaCompatibleOptions;
   attachments?: IncomingAttachment[];

@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>پل چت کگل (Gemma 4 / Ollama)</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #172033;
+      --border: #1f2a3d;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --success: #4ade80;
+      --danger: #f87171;
+      --danger-soft: rgba(220, 38, 38, 0.14);
+      --radius: 10px;
+      --font-sans: "Vazirmatn", "Tahoma", "Segoe UI", system-ui, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", "Fira Code", monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      background: var(--bg); color: var(--text);
+      font-family: var(--font-sans); font-size: 14.5px;
+      display: flex; flex-direction: column;
+    }
+    header {
+      height: 56px; padding: 0 20px;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .layout { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+    aside {
+      width: 310px; background: var(--surface); border-left: 1px solid var(--border);
+      padding: 16px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+    }
+    main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 5px; }
+    input, select, textarea {
+      width: 100%; background: var(--bg); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+      font-family: inherit; font-size: 13px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    .ltr { direction: ltr; text-align: left; font-family: var(--font-mono); font-size: 12px; }
+    .checkbox-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12.5px; color: var(--text); padding: 4px 0; cursor: pointer;
+    }
+    .checkbox-row input[type="checkbox"] {
+      width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer;
+    }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 6px;
+      padding: 9px 14px; font-family: inherit; font-size: 13px; font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .status { font-size: 12.5px; padding: 8px 10px; border-radius: 6px; background: var(--surface-2); }
+    .status.ok { color: var(--success); }
+    .status.err { color: var(--danger); background: var(--danger-soft); }
+    #messages {
+      flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .msg {
+      max-width: 82%; padding: 12px 15px; border-radius: var(--radius);
+      line-height: 1.7; white-space: pre-wrap; word-break: break-word;
+    }
+    .msg.user { align-self: flex-start; background: #2563eb; color: #fff; }
+    .msg.assistant { align-self: flex-end; background: var(--surface); border: 1px solid var(--border); }
+    .msg.error { align-self: stretch; max-width: 100%; background: var(--danger-soft); color: var(--danger); }
+    .think-box {
+      margin-bottom: 10px; padding: 8px 12px; border-radius: 6px;
+      background: var(--surface-2); border-right: 3px solid var(--accent);
+      font-size: 12.5px; color: var(--text-muted); white-space: pre-wrap;
+    }
+    .composer {
+      padding: 12px 20px; border-top: 1px solid var(--border);
+      display: flex; gap: 10px; background: var(--bg);
+    }
+    .composer textarea { flex: 1; resize: none; min-height: 44px; max-height: 160px; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>پل چت کگل (Gemma 4 / Ollama)</strong>
+    <span id="headerModel" class="ltr" style="color: var(--text-muted);">مدلی شناسایی نشده</span>
+  </header>
+
+  <div class="layout">
+    <aside>
+      <div>
+        <label for="serverUrl">آدرس سرور (trycloudflare.com)</label>
+        <input id="serverUrl" class="ltr" type="url" placeholder="https://xxxx.trycloudflare.com">
+      </div>
+
+      <div>
+        <label for="protocol">نوع رابط سرور</label>
+        <select id="protocol">
+          <option value="ollama">Ollama بومی (/api/chat)</option>
+          <option value="openai">OpenAI سازگار (/v1/chat/completions)</option>
+        </select>
+      </div>
+
+      <div>
+        <label for="modelName">نام مدل (خودکار پر می‌شود)</label>
+        <input id="modelName" class="ltr" type="text" placeholder="huihui_ai/gemma-4-abliterated:26b">
+      </div>
+
+      <label class="checkbox-row">
+        <span>فعال‌سازی فکر کردن (Thinking)</span>
+        <input type="checkbox" id="thinkToggle" checked>
+      </label>
+
+      <button id="btnTest">بررسی اتصال و شناسایی مدل</button>
+      <div id="statusBox" class="status">متصل نشده</div>
+    </aside>
+
+    <main>
+      <div id="messages"></div>
+      <div class="composer">
+        <textarea id="promptInput" rows="1" placeholder="پیام خود را بنویسید... (Enter ارسال)"></textarea>
+        <button id="btnSend">ارسال</button>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const serverUrlEl = document.getElementById("serverUrl");
+      const protocolEl = document.getElementById("protocol");
+      const modelNameEl = document.getElementById("modelName");
+      const thinkToggleEl = document.getElementById("thinkToggle");
+      const headerModelEl = document.getElementById("headerModel");
+      const statusBox = document.getElementById("statusBox");
+      const messagesEl = document.getElementById("messages");
+      const promptEl = document.getElementById("promptInput");
+      const btnTest = document.getElementById("btnTest");
+      const btnSend = document.getElementById("btnSend");
+
+      const history = [];
+
+      serverUrlEl.value = localStorage.getItem("kb_url") || "";
+      protocolEl.value = localStorage.getItem("kb_proto") || "ollama";
+      modelNameEl.value = localStorage.getItem("kb_model") || "";
+      thinkToggleEl.checked = localStorage.getItem("kb_think") !== "false";
+      headerModelEl.textContent = modelNameEl.value || "مدلی شناسایی نشده";
+
+      function normalizeUrl(raw) {
+        let s = (raw || "").trim().replace(/\/+$/, "");
+        if (s && !/^https?:\/\//i.test(s)) s = "https://" + s;
+        return s.replace(/\/(v1\/chat\/completions|api\/chat|api\/tags|v1\/models|health|chat)$/i, "");
+      }
+
+      function buildHeaders(url, json = true) {
+        const h = {};
+        if (json) h["Content-Type"] = "application/json";
+        if (/ngrok/i.test(url)) h["ngrok-skip-browser-warning"] = "true";
+        return h;
+      }
+
+      function setStatus(text, type = "") {
+        statusBox.textContent = text;
+        statusBox.className = "status " + type;
+      }
+
+      function addMessage(role, text, thinking = "") {
+        const div = document.createElement("div");
+        div.className = "msg " + role;
+        if (thinking) {
+          const thinkDiv = document.createElement("div");
+          thinkDiv.className = "think-box";
+          thinkDiv.textContent = "💭 فکر کردن:\n" + thinking;
+          div.appendChild(thinkDiv);
+        }
+        const contentSpan = document.createElement("span");
+        contentSpan.textContent = text;
+        div.appendChild(contentSpan);
+        messagesEl.appendChild(div);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return div;
+      }
+
+      async function detectModel(baseUrl) {
+        const headers = buildHeaders(baseUrl, false);
+
+        try {
+          const r = await fetch(baseUrl + "/api/tags", { headers });
+          if (r.ok) {
+            const d = await r.json();
+            const m = d?.models?.[0]?.name;
+            if (m) return { model: m, proto: "ollama" };
+          }
+        } catch {}
+
+        try {
+          const r = await fetch(baseUrl + "/v1/models", { headers });
+          if (r.ok) {
+            const d = await r.json();
+            const m = d?.data?.[0]?.id;
+            if (m) return { model: m, proto: "openai" };
+          }
+        } catch {}
+
+        try {
+          const r = await fetch(baseUrl + "/health", { headers });
+          if (r.ok) {
+            const d = await r.json();
+            if (d?.model) return { model: d.model, proto: protocolEl.value };
+          }
+        } catch {}
+
+        return null;
+      }
+
+      thinkToggleEl.addEventListener("change", () => {
+        localStorage.setItem("kb_think", String(thinkToggleEl.checked));
+      });
+
+      btnTest.addEventListener("click", async () => {
+        const baseUrl = normalizeUrl(serverUrlEl.value);
+        if (!baseUrl) return setStatus("آدرس سرور را وارد کنید.", "err");
+        serverUrlEl.value = baseUrl;
+        localStorage.setItem("kb_url", baseUrl);
+
+        btnTest.disabled = true;
+        setStatus("در حال بررسی اتصال و شناسایی مدل...");
+        try {
+          const found = await detectModel(baseUrl);
+          if (found && found.model) {
+            modelNameEl.value = found.model;
+            headerModelEl.textContent = found.model;
+            localStorage.setItem("kb_model", found.model);
+            setStatus("متصل شد! مدل فعال: " + found.model, "ok");
+          } else {
+            setStatus("سرور پاسخ نداد یا مدلی پیدا نشد.", "err");
+          }
+        } catch (e) {
+          setStatus("خطا: " + (e.message || e), "err");
+        } finally {
+          btnTest.disabled = false;
+        }
+      });
+
+      async function sendMessage() {
+        const baseUrl = normalizeUrl(serverUrlEl.value);
+        const text = promptEl.value.trim();
+        if (!baseUrl) return setStatus("ابتدا آدرس سرور را وارد کنید.", "err");
+        if (!text) return;
+
+        let model = modelNameEl.value.trim();
+        if (!model) {
+          const found = await detectModel(baseUrl);
+          if (found?.model) {
+            model = found.model;
+            modelNameEl.value = model;
+            headerModelEl.textContent = model;
+            localStorage.setItem("kb_model", model);
+          } else {
+            return addMessage("error", "نام مدل مشخص نیست. ابتدا «بررسی اتصال» را بزنید.");
+          }
+        }
+
+        localStorage.setItem("kb_url", baseUrl);
+        localStorage.setItem("kb_proto", protocolEl.value);
+        localStorage.setItem("kb_model", model);
+        localStorage.setItem("kb_think", String(thinkToggleEl.checked));
+
+        promptEl.value = "";
+        addMessage("user", text);
+        history.push({ role: "user", content: text });
+
+        const botDiv = addMessage("assistant", "در حال پاسخ‌دهی...");
+        btnSend.disabled = true;
+
+        try {
+          const isOllama = protocolEl.value === "ollama";
+          const endpoint = baseUrl + (isOllama ? "/api/chat" : "/v1/chat/completions");
+          const body = isOllama
+            ? { model, messages: history, stream: false, think: thinkToggleEl.checked }
+            : { model, messages: history, stream: false };
+
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: buildHeaders(endpoint, true),
+            body: JSON.stringify(body),
+          });
+
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`HTTP ${res.status}: ${errText}`);
+          }
+
+          const data = await res.json();
+          const thinking = isOllama
+            ? (data?.message?.thinking || "")
+            : (data?.choices?.[0]?.message?.reasoning_content || "");
+          const reply = isOllama
+            ? (data?.message?.content || "")
+            : (data?.choices?.[0]?.message?.content || "");
+
+          botDiv.innerHTML = "";
+          if (thinking) {
+            const thinkDiv = document.createElement("div");
+            thinkDiv.className = "think-box";
+            thinkDiv.textContent = "💭 فکر کردن:\n" + thinking;
+            botDiv.appendChild(thinkDiv);
+          }
+          const contentSpan = document.createElement("span");
+          contentSpan.textContent = reply || "(پاسخ خالی)";
+          botDiv.appendChild(contentSpan);
+
+          history.push({ role: "assistant", content: reply });
+          setStatus("متصل · آخرین پاسخ دریافت شد", "ok");
+        } catch (err) {
+          botDiv.className = "msg error";
+          botDiv.textContent = "خطا در ارسال: " + (err.message || err);
+          setStatus("خطای ارسال", "err");
+        } finally {
+          btnSend.disabled = false;
+        }
+      }
+
+      btnSend.addEventListener("click", sendMessage);
+      promptEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendMessage();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

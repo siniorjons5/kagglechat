@@ -3,6 +3,7 @@ import {
   FileText,
   Globe,
   Image as ImageIcon,
+  Lightbulb,
   Paperclip,
   Square,
   X,
@@ -20,6 +21,8 @@ interface ChatInputProps {
   isStreaming: boolean;
   enableWebSearch: boolean;
   onToggleWebSearch: () => void;
+  enableThinking: boolean;
+  onToggleThinking: () => void;
   onSend: (text: string, attachments?: ChatAttachment[]) => void;
   onStop: () => void;
 }
@@ -45,6 +48,8 @@ export function ChatInput({
   isStreaming,
   enableWebSearch,
   onToggleWebSearch,
+  enableThinking,
+  onToggleThinking,
   onSend,
   onStop,
 }: ChatInputProps) {
@@ -259,15 +264,32 @@ export function ChatInput({
                 <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>جستجوی وب</span>
               </button>
+
+              <button
+                type="button"
+                onClick={onToggleThinking}
+                aria-pressed={enableThinking}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                  enableThinking
+                    ? "border-teal-400/40 bg-teal-500/15 text-teal-200"
+                    : "border-transparent text-[#9aa1ad] hover:bg-white/[0.06] hover:text-[#f1f5f9]"
+                }`}
+                title="فعال/غیرفعال کردن فکر کردن مدل (پیش‌فرض خاموش)"
+              >
+                <Lightbulb className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>فکر کردن</span>
+              </button>
             </div>
 
-            {attachments.length > 0 || enableWebSearch ? (
+            {attachments.length > 0 || enableWebSearch || enableThinking ? (
               <span className="text-[11px] text-[#7a8290]">
-                {attachments.length > 0 && enableWebSearch
-                  ? "جستجوی وب فعال · پیش‌نمایش فایل آماده اتصال"
-                  : attachments.length > 0
-                    ? "پیش‌نمایش فایل آماده اتصال به API"
-                    : "جستجوی اینترنتی فعال است"}
+                {[
+                  enableThinking ? "فکر کردن فعال" : null,
+                  enableWebSearch ? "جستجوی وب فعال" : null,
+                  attachments.length > 0 ? "فایل پیوست‌شده" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             ) : null}
           </div>

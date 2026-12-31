@@ -2,6 +2,7 @@ import {
   Brain,
   ChevronDown,
   Globe,
+  Lightbulb,
   RotateCcw,
   SlidersHorizontal,
   X,
@@ -185,6 +186,43 @@ export function ChatSettingsDrawer({
               <span
                 className={`inline-block h-4 w-4 rounded-full transition-transform duration-150 ${
                   settings.useWebSearch ? "-translate-x-5.5 bg-teal-200" : "-translate-x-1 bg-[#8b93a1]"
+                }`}
+              />
+            </button>
+          </section>
+
+          <hr className="border-white/[0.07]" />
+
+          {/* 2b. Thinking Toggle (Default OFF) */}
+          <section className="flex items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#e2e8f0]">
+                <Lightbulb className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+                <span>فعال‌سازی فکر کردن (Thinking)</span>
+              </div>
+              <p className="text-[11.5px] leading-5 text-[#7a8290]">
+                به‌صورت پیش‌فرض خاموش است تا پاسخ‌ها سریع‌تر تولید شوند. برای Ollama مقدار{" "}
+                <code dir="ltr" className="font-mono text-[#9aa1ad]">think</code> و برای Gemini مقدار{" "}
+                <code dir="ltr" className="font-mono text-[#9aa1ad]">thinking_level</code> را کنترل می‌کند.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={Boolean(settings.enableThinking)}
+              onClick={() => onUpdate({ enableThinking: !settings.enableThinking })}
+              className={`relative mt-0.5 inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                settings.enableThinking
+                  ? "border-teal-400/50 bg-teal-500/30"
+                  : "border-white/[0.12] bg-[#1a1f27]"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full transition-transform duration-150 ${
+                  settings.enableThinking
+                    ? "-translate-x-5.5 bg-teal-200"
+                    : "-translate-x-1 bg-[#8b93a1]"
                 }`}
               />
             </button>
