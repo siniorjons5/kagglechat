@@ -9,6 +9,7 @@ import { ServersView } from "./components/ServersView.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SnippetsView } from "./components/SnippetsView.tsx";
 import { TopBar } from "./components/TopBar.tsx";
+import { TranscribeView } from "./components/TranscribeView.tsx";
 import { DEFAULT_PER_CHAT_SETTINGS } from "./config/defaults.ts";
 import { useChat } from "./hooks/useChat.ts";
 import { useGlobalMemory } from "./hooks/useGlobalMemory.ts";
@@ -17,17 +18,71 @@ import { useServers } from "./hooks/useServers.ts";
 import { useSnippets } from "./hooks/useSnippets.ts";
 import type { ChatAttachment } from "./types/chat.ts";
 import type { AppView } from "./types/workspace.ts";
+import {
+  loadStoredWhisperUrl,
+  resolveWhisperBaseUrl,
+  saveStoredWhisperUrl,
+} from "./utils/whisperClient.ts";
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>("chat");
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [whisperUrl, setWhisperUrl] = useState<string>(() =>
+    loadStoredWhisperUrl()
+  );
+  const [pendingTranscribeFile, setPendingTranscribeFile] = useState<File | null>(
+    null
+  );
+  const [pendingChatDraft, setPendingChatDraft] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
 
   const chat = useChat();
   const globalMemoryStore = useGlobalMemory();
   const perChatStore = usePerChatSettings(chat.sessionId);
   const serverStore = useServers();
   const snippetStore = useSnippets();
+
+  const fallbackServerEndpoint =
+    serverStore.activeTextServer &&
+    serverStore.activeTextServer.providerType !== "gemini"
+      ? serverStore.activeTextServer.endpoint
+      : undefined;
+  const resolvedWhisperBaseUrl = resolveWhisperBaseUrl(
+    whisperUrl,
+    fallbackServerEndpoint
+  );
+
+  const handleChangeWhisperUrl = (nextUrl: string) => {
+    setWhisperUrl(nextUrl);
+    saveStoredWhisperUrl(nextUrl);
+  };
+
+  const handleOpenTranscribe = (file?: File) => {
+    if (file) {
+      setPendingTranscribeFile(file);
+    }
+    setActiveView("transcribe");
+  };
+
+  const handleSendTranscriptToNewChat = (
+    transcript: string,
+    sourceFileName?: string
+  ) => {
+    const cleaned = transcript.trim();
+    if (!cleaned) return;
+    chat.startNewChat();
+    const header = sourceFileName
+      ? `لطفاً متن استخراج‌شده از فایل صوتی «${sourceFileName}» را بررسی و خلاصه کن:`
+      : "لطفاً متن استخراج‌شده از فایل صوتی زیر را بررسی و خلاصه کن:";
+    setPendingChatDraft({
+      id: Date.now(),
+      text: `${header}\n\n${cleaned}`,
+    });
+    setActiveView("chat");
+  };
 
   const hasMessages = chat.messages.length > 0;
   const activeGlobalMemoryCount = globalMemoryStore.items.filter(
@@ -125,10 +180,25 @@ export default function App() {
                   perChatStore.updateCurrentSettings({ responseLength: length })
                 }
                 maxInputTokens={perChatStore.currentSettings.maxInputTokens}
+                whisperBaseUrl={resolvedWhisperBaseUrl}
+                pendingDraft={pendingChatDraft}
+                onConsumeDraft={() => setPendingChatDraft(null)}
+                onOpenTranscribe={handleOpenTranscribe}
                 onSend={handleSend}
                 onStop={chat.stopGenerating}
               />
             </>
+          ) : null}
+
+          {activeView === "transcribe" ? (
+            <TranscribeView
+              whisperUrl={whisperUrl}
+              onChangeWhisperUrl={handleChangeWhisperUrl}
+              fallbackServerEndpoint={fallbackServerEndpoint}
+              initialFile={pendingTranscribeFile}
+              onConsumeInitialFile={() => setPendingTranscribeFile(null)}
+              onSendToNewChat={handleSendTranscriptToNewChat}
+            />
           ) : null}
 
           {activeView === "memory" ? (

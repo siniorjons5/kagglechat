@@ -113,7 +113,14 @@ export function useChat() {
         ...m,
         isStreaming: false,
         attachments: m.attachments?.map(
-          ({ data: _data, previewUrl: _preview, ...meta }) => meta
+          ({
+            data: _data,
+            previewUrl: _preview,
+            extractedText: _text,
+            extractedImages: _images,
+            audioFile: _audio,
+            ...meta
+          }) => meta
         ),
       }));
       window.localStorage.setItem(STORAGE_KEYS.messages, JSON.stringify(toPersist));
@@ -181,12 +188,27 @@ export function useChat() {
 
   const sendMessage = useCallback(
     async (rawText: string, options: SendMessageOptions) => {
-      const hasImages = Boolean(
+      const hasDocs = Boolean(
         options.attachments?.some(
-          (att) => att.type === "image" && (att.data || att.previewUrl)
+          (att) =>
+            (att.extractedText && att.extractedText.trim().length > 0) ||
+            (att.extractedImages && att.extractedImages.length > 0)
         )
       );
-      const text = rawText.trim() || (hasImages ? "این عکس را بررسی و توضیح بده." : "");
+      const hasImages = Boolean(
+        options.attachments?.some(
+          (att) =>
+            (att.type === "image" && (att.data || att.previewUrl)) ||
+            (att.extractedImages && att.extractedImages.length > 0)
+        )
+      );
+      const text =
+        rawText.trim() ||
+        (hasDocs
+          ? "محتوای فایل پیوست‌شده را بررسی و خلاصه کن."
+          : hasImages
+            ? "این عکس را بررسی و توضیح بده."
+            : "");
       if (!text || isStreaming) return;
 
       const userMessage: ChatMessage = {

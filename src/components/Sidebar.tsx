@@ -1,4 +1,5 @@
 import {
+  AudioLines,
   Brain,
   Code2,
   Image as ImageIcon,
@@ -24,6 +25,7 @@ const NAV_ITEMS: Array<{
   icon: typeof MessageSquare;
 }> = [
   { id: "chat", label: "گفتگوی زنده", icon: MessageSquare },
+  { id: "transcribe", label: "تبدیل صوت طولانی", icon: AudioLines },
   { id: "memory", label: "حافظه کلی", icon: Brain },
   { id: "image-prompt", label: "پرامپت عکس", icon: ImageIcon },
   { id: "servers", label: "سرورها و اکانت‌ها", icon: Server },

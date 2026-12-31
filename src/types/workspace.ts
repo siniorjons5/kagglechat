@@ -1,4 +1,10 @@
-export type AppView = "chat" | "image-prompt" | "memory" | "servers" | "snippets";
+export type AppView =
+  | "chat"
+  | "transcribe"
+  | "image-prompt"
+  | "memory"
+  | "servers"
+  | "snippets";
 
 export type ServerCategory = "text" | "image";
 

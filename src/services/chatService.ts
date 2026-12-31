@@ -6,6 +6,7 @@ import type {
 } from "../types/chat.ts";
 import type { ServerProfile } from "../types/workspace.ts";
 import { streamExternalChat } from "../utils/endpointClient.ts";
+import { buildAttachmentPayload } from "../utils/fileParser.ts";
 
 export interface SendChatStreamParams {
   sessionId: string;
@@ -28,6 +29,40 @@ export interface SendChatStreamParams {
   onEvent: (event: StreamEvent) => void;
 }
 
+function attachParsedContentToMessages(
+  messages: Pick<ChatMessage, "role" | "content">[],
+  attachments?: ChatAttachment[]
+): {
+  messages: Pick<ChatMessage, "role" | "content">[];
+  images: Array<{ base64: string; dataUrl: string }>;
+} {
+  if (!attachments || attachments.length === 0 || messages.length === 0) {
+    return { messages, images: [] };
+  }
+
+  let lastUserIdx = -1;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (messages[i].role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  if (lastUserIdx < 0) {
+    return { messages, images: [] };
+  }
+
+  const built = buildAttachmentPayload(
+    messages[lastUserIdx].content,
+    attachments
+  );
+
+  const nextMessages = messages.map((msg, idx) =>
+    idx === lastUserIdx ? { ...msg, content: built.content } : msg
+  );
+
+  return { messages: nextMessages, images: built.images };
+}
+
 /**
  * Streams chat completions either directly to the active external
  * Ollama/OpenAI-compatible endpoint (works in standalone Electron .exe and web)
@@ -46,6 +81,10 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
     params.useWebSearch ?? params.settings.enableWebSearch
   );
   const enableThinking = Boolean(params.enableThinking);
+  const prepared = attachParsedContentToMessages(
+    params.messages,
+    params.attachments
+  );
 
   // Direct external server routing (Ollama / OpenAI-compatible tunnels)
   if (params.activeServer && params.activeServer.providerType !== "gemini") {
@@ -53,31 +92,13 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
       params.activeServer.activeModel?.trim() ||
       params.activeServer.model?.trim() ||
       "";
-    const currentImages = (params.attachments ?? [])
-      .filter((att) => att.type === "image" && (att.data || att.previewUrl))
-      .map((att) => {
-        const mime = att.mimeType || "image/png";
-        const rawDataUrl =
-          att.previewUrl || (att.data ? `data:${mime};base64,${att.data}` : "");
-        const commaIdx = rawDataUrl.indexOf(",");
-        const pureBase64 =
-          att.data ||
-          (rawDataUrl.startsWith("data:") && commaIdx >= 0
-            ? rawDataUrl.slice(commaIdx + 1)
-            : rawDataUrl);
-        return {
-          base64: pureBase64,
-          dataUrl: rawDataUrl,
-        };
-      })
-      .filter((img) => Boolean(img.base64) || Boolean(img.dataUrl));
 
     await streamExternalChat({
       endpoint: params.activeServer.endpoint,
       providerType: params.activeServer.providerType,
       model: resolvedModel,
-      messages: params.messages,
-      currentImages: currentImages.length > 0 ? currentImages : undefined,
+      messages: prepared.messages,
+      currentImages: prepared.images.length > 0 ? prepared.images : undefined,
       systemPrompt:
         params.systemPrompt || params.settings.systemPrompt || undefined,
       maxOutputTokens,
@@ -99,7 +120,7 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         sessionId: params.sessionId,
-        messages: params.messages,
+        messages: prepared.messages,
         provider: params.settings.provider,
         model: params.settings.model,
         systemPrompt:
@@ -112,7 +133,9 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
         enableWebSearch: useWebSearch,
         enableThinking,
         localEndpoint: params.settings.localEndpoint || undefined,
-        attachments: params.attachments,
+        attachments: params.attachments?.map(
+          ({ audioFile: _audio, extractedImages: _imgs, extractedText: _txt, ...rest }) => rest
+        ),
       }),
       signal: params.signal,
     });

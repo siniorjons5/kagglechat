@@ -56,17 +56,32 @@ export interface PerChatSettings {
   temperature: number;
 }
 
+export interface ExtractedPageImage {
+  name: string;
+  base64: string;
+  dataUrl: string;
+}
+
 /**
- * Reserved attachment schema for upcoming PDF, text, and image upload support.
+ * Attachment schema supporting images, parsed documents (PDF/DOCX/XLSX/text),
+ * and audio files for Whisper transcription.
  */
 export interface ChatAttachment {
   id: string;
   name: string;
   mimeType: string;
-  type: "image" | "pdf" | "text";
+  type: "image" | "pdf" | "docx" | "xlsx" | "text" | "audio";
   size?: number;
   data?: string;
   previewUrl?: string;
+  extractedText?: string;
+  extractedImages?: ExtractedPageImage[];
+  pageCount?: number;
+  scannedPageCount?: number;
+  sheetCount?: number;
+  durationSec?: number;
+  audioFile?: File;
+  parseError?: string;
 }
 
 /**

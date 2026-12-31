@@ -32,6 +32,7 @@ interface TopBarProps {
 
 const VIEW_TITLES: Record<AppView, string> = {
   chat: "گفتگوی زنده",
+  transcribe: "تبدیل صوت طولانی",
   memory: "حافظه کلی",
   "image-prompt": "پرامپت عکس",
   servers: "سرورها و اکانت‌ها",

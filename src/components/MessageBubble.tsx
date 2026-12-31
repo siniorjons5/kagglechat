@@ -1,9 +1,11 @@
 import {
   AlertCircle,
+  AudioLines,
   Check,
   ChevronDown,
   Copy,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Lightbulb,
@@ -73,11 +75,29 @@ export const MessageBubble = memo(function MessageBubble({
                     className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111419] px-2.5 py-1.5 text-xs text-[#cbd5e1]"
                   >
                     {file.type === "image" ? (
-                      <ImageIcon className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+                      <ImageIcon className="h-3.5 w-3.5 shrink-0 text-teal-300" aria-hidden="true" />
+                    ) : file.type === "xlsx" ? (
+                      <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-emerald-300" aria-hidden="true" />
+                    ) : file.type === "audio" ? (
+                      <AudioLines className="h-3.5 w-3.5 shrink-0 text-sky-300" aria-hidden="true" />
                     ) : (
-                      <FileText className="h-3.5 w-3.5 text-[#9aa1ad]" aria-hidden="true" />
+                      <FileText
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          file.type === "pdf"
+                            ? "text-rose-300"
+                            : file.type === "docx"
+                              ? "text-blue-300"
+                              : "text-[#9aa1ad]"
+                        }`}
+                        aria-hidden="true"
+                      />
                     )}
-                    <span className="max-w-[160px] truncate">{file.name}</span>
+                    <span className="max-w-[180px] truncate">{file.name}</span>
+                    {file.scannedPageCount ? (
+                      <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-[#9aa1ad]">
+                        {file.scannedPageCount} صفحه اسکن
+                      </span>
+                    ) : null}
                   </div>
                 );
               })}
