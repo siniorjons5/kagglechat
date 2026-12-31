@@ -3,11 +3,16 @@ export interface IncomingMessage {
   content: string;
 }
 
+export interface IncomingImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface IncomingAttachment {
   id: string;
   name: string;
   mimeType: string;
-  type: "image" | "pdf" | "text";
+  type: "image" | "pdf" | "docx" | "xlsx" | "text" | "audio";
   data?: string;
 }
 
@@ -33,6 +38,7 @@ export interface StreamChatRequest {
   enableThinking?: boolean;
   localEndpoint?: string;
   ollamaOptions?: OllamaCompatibleOptions;
+  images?: IncomingImage[];
   attachments?: IncomingAttachment[];
   signal: AbortSignal;
   onDelta: (text: string) => void;

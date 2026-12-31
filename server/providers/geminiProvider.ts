@@ -141,12 +141,52 @@ export const geminiProvider: ChatProvider = {
 
     const tools = useWebSearch ? [{ type: "google_search" as const }] : undefined;
 
+    const imageParts: Array<{ type: "image"; data: string; mime_type: string }> =
+      [];
+
+    const pushImage = (rawData: string, rawMime?: string) => {
+      let data = rawData.trim();
+      let mime = (rawMime || "image/png").trim().toLowerCase();
+      if (data.startsWith("data:")) {
+        const commaIdx = data.indexOf(",");
+        const header = data.slice(5, commaIdx >= 0 ? commaIdx : undefined);
+        const matchedMime = header.split(";")[0]?.trim().toLowerCase();
+        if (matchedMime) mime = matchedMime;
+        data = commaIdx >= 0 ? data.slice(commaIdx + 1) : "";
+      }
+      if (!data) return;
+      imageParts.push({
+        type: "image",
+        data,
+        mime_type: mime || "image/png",
+      });
+    };
+
+    if (Array.isArray(request.images) && request.images.length > 0) {
+      for (const img of request.images) {
+        if (img?.data) {
+          pushImage(img.data, img.mimeType);
+        }
+      }
+    } else if (Array.isArray(request.attachments)) {
+      for (const att of request.attachments) {
+        if (att?.type === "image" && att.data) {
+          pushImage(att.data, att.mimeType);
+        }
+      }
+    }
+
+    const interactionInput =
+      imageParts.length > 0
+        ? [{ type: "text" as const, text: inputText }, ...imageParts]
+        : inputText;
+
     // Using store: false with the exact sliced message history ensures per-chat
     // context limits, global memory edits, per-chat notes, and tone changes
     // apply immediately on every single turn.
     const stream = await ai.interactions.create({
       model,
-      input: inputText,
+      input: interactionInput,
       system_instruction: systemInstruction,
       generation_config: generationConfig,
       tools,

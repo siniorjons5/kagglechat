@@ -16,7 +16,7 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: "15mb" }));
+  app.use(express.json({ limit: "30mb" }));
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true });
@@ -173,6 +173,16 @@ async function startServer() {
         ollamaOptions,
         localEndpoint:
           typeof body.localEndpoint === "string" ? body.localEndpoint : undefined,
+        images: Array.isArray(body.images)
+          ? body.images.filter(
+              (img: unknown): img is { data: string; mimeType: string } =>
+                Boolean(img) &&
+                typeof img === "object" &&
+                typeof (img as { data?: unknown }).data === "string" &&
+                (img as { data: string }).data.length > 0 &&
+                typeof (img as { mimeType?: unknown }).mimeType === "string"
+            )
+          : undefined,
         attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
         signal: abortController.signal,
         onDelta: (text) => {

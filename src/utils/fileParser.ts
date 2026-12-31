@@ -418,6 +418,17 @@ export async function parseAttachmentFile(file: File): Promise<ParsedFileResult>
   }
 }
 
+export interface PreparedImagePayload {
+  base64: string;
+  dataUrl: string;
+  mimeType: string;
+}
+
+function inferMimeFromDataUrl(dataUrl: string, fallback = "image/png"): string {
+  const match = dataUrl.match(/^data:([^;]+);base64,/i);
+  return match?.[1]?.toLowerCase() || fallback;
+}
+
 /**
  * Combines the user's message with extracted document text and collects all
  * pure Base64 / dataUrl images (direct image uploads + scanned PDF pages).
@@ -427,11 +438,11 @@ export function buildAttachmentPayload(
   attachments?: ChatAttachment[]
 ): {
   content: string;
-  images: Array<{ base64: string; dataUrl: string }>;
+  images: PreparedImagePayload[];
 } {
   const list = attachments ?? [];
   const docBlocks: string[] = [];
-  const images: Array<{ base64: string; dataUrl: string }> = [];
+  const images: PreparedImagePayload[] = [];
 
   for (const att of list) {
     if (att.type === "image" && (att.data || att.previewUrl)) {
@@ -441,8 +452,9 @@ export function buildAttachmentPayload(
       const base64 = att.data
         ? stripDataUrlPrefix(att.data)
         : stripDataUrlPrefix(dataUrl);
+      const resolvedMime = inferMimeFromDataUrl(dataUrl, mime);
       if (base64 || dataUrl) {
-        images.push({ base64, dataUrl });
+        images.push({ base64, dataUrl, mimeType: resolvedMime });
       }
       continue;
     }
@@ -456,8 +468,9 @@ export function buildAttachmentPayload(
     if (att.extractedImages && att.extractedImages.length > 0) {
       for (const img of att.extractedImages) {
         const base64 = stripDataUrlPrefix(img.base64 || img.dataUrl);
+        const resolvedMime = inferMimeFromDataUrl(img.dataUrl, "image/jpeg");
         if (base64 || img.dataUrl) {
-          images.push({ base64, dataUrl: img.dataUrl });
+          images.push({ base64, dataUrl: img.dataUrl, mimeType: resolvedMime });
         }
       }
     }

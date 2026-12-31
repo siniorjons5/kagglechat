@@ -181,6 +181,7 @@ export default function App() {
                 }
                 maxInputTokens={perChatStore.currentSettings.maxInputTokens}
                 whisperBaseUrl={resolvedWhisperBaseUrl}
+                isExternalServer={Boolean(fallbackServerEndpoint)}
                 pendingDraft={pendingChatDraft}
                 onConsumeDraft={() => setPendingChatDraft(null)}
                 onOpenTranscribe={handleOpenTranscribe}

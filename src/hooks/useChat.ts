@@ -239,10 +239,13 @@ export function useChat() {
       );
 
       // Strict systemInstruction order:
-      // [Active Global Memory] + [Per-Chat Memory] + [Tone & Custom Instruction]
+      // [Current Date/Time] + [Active Global Memory] + [Per-Chat Memory] + [Tone & Custom Instruction]
       const systemPrompt = composeSystemInstruction({
         globalMemory: options.globalMemory,
         perChatSettings: options.perChatSettings,
+        isExternalServer: Boolean(
+          options.activeServer && options.activeServer.providerType !== "gemini"
+        ),
       });
 
       streamMetaRef.current = {

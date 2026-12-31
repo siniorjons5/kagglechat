@@ -34,7 +34,7 @@ function attachParsedContentToMessages(
   attachments?: ChatAttachment[]
 ): {
   messages: Pick<ChatMessage, "role" | "content">[];
-  images: Array<{ base64: string; dataUrl: string }>;
+  images: Array<{ base64: string; dataUrl: string; mimeType: string }>;
 } {
   if (!attachments || attachments.length === 0 || messages.length === 0) {
     return { messages, images: [] };
@@ -133,8 +133,22 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
         enableWebSearch: useWebSearch,
         enableThinking,
         localEndpoint: params.settings.localEndpoint || undefined,
+        images:
+          prepared.images.length > 0
+            ? prepared.images.map((img) => ({
+                data: img.base64,
+                mimeType: img.mimeType,
+              }))
+            : undefined,
         attachments: params.attachments?.map(
-          ({ audioFile: _audio, extractedImages: _imgs, extractedText: _txt, ...rest }) => rest
+          ({
+            data: _data,
+            previewUrl: _preview,
+            audioFile: _audio,
+            extractedImages: _imgs,
+            extractedText: _txt,
+            ...rest
+          }) => rest
         ),
       }),
       signal: params.signal,

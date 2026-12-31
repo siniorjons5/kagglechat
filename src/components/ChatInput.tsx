@@ -43,6 +43,7 @@ interface ChatInputProps {
   onChangeResponseLength: (length: ResponseLengthId) => void;
   maxInputTokens: number;
   whisperBaseUrl: string;
+  isExternalServer?: boolean;
   pendingDraft?: { id: number; text: string } | null;
   onConsumeDraft?: () => void;
   onOpenTranscribe: (file?: File) => void;
@@ -83,6 +84,7 @@ export function ChatInput({
   onChangeResponseLength,
   maxInputTokens,
   whisperBaseUrl,
+  isExternalServer,
   pendingDraft,
   onConsumeDraft,
   onOpenTranscribe,
@@ -656,10 +658,16 @@ export function ChatInput({
                 aria-pressed={enableWebSearch}
                 className={`inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                   enableWebSearch
-                    ? "border-teal-400/40 bg-teal-500/15 text-teal-200"
+                    ? isExternalServer
+                      ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                      : "border-teal-400/40 bg-teal-500/15 text-teal-200"
                     : "border-transparent text-[#9aa1ad] hover:bg-white/[0.06] hover:text-[#f1f5f9]"
                 }`}
-                title="فعال/غیرفعال کردن حالت جستجوی وب"
+                title={
+                  isExternalServer
+                    ? "جستجوی زنده وب فقط روی سرور داخلی Gemini فعال است (سرور خارجی ابزار وب ندارد)"
+                    : "فعال/غیرفعال کردن حالت جستجوی وب"
+                }
               >
                 <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>جستجوی وب</span>
@@ -710,10 +718,14 @@ export function ChatInput({
               ) : null}
 
               {attachments.length > 0 || enableWebSearch || enableThinking ? (
-                <span>
+                <span className={enableWebSearch && isExternalServer ? "text-amber-300/90" : ""}>
                   {[
                     enableThinking ? "فکر کردن فعال" : null,
-                    enableWebSearch ? "جستجوی وب فعال" : null,
+                    enableWebSearch
+                      ? isExternalServer
+                        ? "جستجوی وب فقط روی Gemini فعال است"
+                        : "جستجوی وب فعال"
+                      : null,
                     attachments.length > 0
                       ? `${attachments.length} فایل پیوست‌شده`
                       : null,

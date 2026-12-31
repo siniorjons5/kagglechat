@@ -6,15 +6,50 @@ import type {
   PerChatSettings,
 } from "../types/chat.ts";
 
+function formatCurrentDateContext(now = new Date()): string {
+  try {
+    const persianParts = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).formatToParts(now);
+
+    const pick = (type: Intl.DateTimeFormatPartTypes) =>
+      persianParts.find((part) => part.type === type)?.value ?? "";
+
+    const shamsi = [pick("weekday"), pick("day"), pick("month"), pick("year")]
+      .filter(Boolean)
+      .join(" ");
+
+    const gregorian = new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(now);
+
+    return `[تاریخ و ساعت دقیق سیستم کاربر]\nامروز به تاریخ شمسی: ${shamsi}\nامروز به تاریخ میلادی: ${gregorian}\nاگر کاربر درباره تاریخ امروز، دیروز، فردا یا روز هفته پرسید، دقیقاً از همین تاریخ واقعی استفاده کن و هرگز مقدار جایگزین یا فرضی ننویس.`;
+  } catch {
+    return `[تاریخ دقیق سیستم کاربر]\n${now.toISOString()}`;
+  }
+}
+
 /**
  * Composes systemInstruction strictly in the required order:
- * [Active Global Memory] + [Per-Chat Memory] + [Tone & Custom Instruction]
+ * [Current Date/Time] + [Active Global Memory] + [Per-Chat Memory] + [Tone & Custom Instruction] + [Response Length]
  */
 export function composeSystemInstruction(params: {
   globalMemory: GlobalMemoryItem[];
   perChatSettings: PerChatSettings;
+  isExternalServer?: boolean;
 }): string {
   const sections: string[] = [];
+
+  // 0. Exact local system date/time (Shamsi + Gregorian)
+  sections.push(formatCurrentDateContext());
 
   // 1. Active Global Memory (unless disabled for this chat)
   if (!params.perChatSettings.disableGlobalMemory) {
@@ -57,6 +92,13 @@ export function composeSystemInstruction(params: {
   );
   if (lengthPreset) {
     sections.push(`[طول پاسخ مورد نظر]\n${lengthPreset.instruction}`);
+  }
+
+  // 5. Honesty guardrail when web search toggle is ON on an external server without search tools
+  if (params.perChatSettings.useWebSearch && params.isExternalServer) {
+    sections.push(
+      "[وضعیت جستجوی وب]\nدر این اتصال خارجی (Ollama / OpenAI)، ابزار جستجوی زنده اینترنت متصل نیست. اگر کاربر اطلاعات لحظه‌ای وب (مثل اخبار روز یا قیمت لحظه‌ای) خواست، صادقانه اعلام کن به جستجوی زنده وب دسترسی نداری و هرگز عبارت جایگزین یا اطلاعات ساختگی تولید نکن."
+    );
   }
 
   return sections.join("\n\n");
