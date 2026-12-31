@@ -181,7 +181,12 @@ export function useChat() {
 
   const sendMessage = useCallback(
     async (rawText: string, options: SendMessageOptions) => {
-      const text = rawText.trim();
+      const hasImages = Boolean(
+        options.attachments?.some(
+          (att) => att.type === "image" && (att.data || att.previewUrl)
+        )
+      );
+      const text = rawText.trim() || (hasImages ? "این عکس را بررسی و توضیح بده." : "");
       if (!text || isStreaming) return;
 
       const userMessage: ChatMessage = {

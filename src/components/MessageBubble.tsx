@@ -43,25 +43,44 @@ export const MessageBubble = memo(function MessageBubble({
         <div className="max-w-[85%] space-y-2 rounded-2xl rounded-tr-md border border-white/[0.08] bg-[#1a1f27] px-4 py-3 text-[15px] leading-[1.8] text-[#f1f5f9] sm:max-w-[78%]">
           {message.attachments && message.attachments.length > 0 ? (
             <div className="flex flex-wrap gap-2 pb-1">
-              {message.attachments.map((file) => (
-                <div
-                  key={file.id}
-                  className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111419] px-2.5 py-1.5 text-xs text-[#cbd5e1]"
-                >
-                  {file.type === "image" && file.previewUrl ? (
-                    <img
-                      src={file.previewUrl}
-                      alt={file.name}
-                      className="h-7 w-7 rounded object-cover"
-                    />
-                  ) : file.type === "image" ? (
-                    <ImageIcon className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
-                  ) : (
-                    <FileText className="h-3.5 w-3.5 text-[#9aa1ad]" aria-hidden="true" />
-                  )}
-                  <span className="max-w-[160px] truncate">{file.name}</span>
-                </div>
-              ))}
+              {message.attachments.map((file) => {
+                const imageSrc =
+                  file.type === "image"
+                    ? file.previewUrl ||
+                      (file.data
+                        ? `data:${file.mimeType || "image/png"};base64,${file.data}`
+                        : undefined)
+                    : undefined;
+
+                if (imageSrc) {
+                  return (
+                    <div
+                      key={file.id}
+                      className="overflow-hidden rounded-xl border border-white/[0.1] bg-[#111419]"
+                    >
+                      <img
+                        src={imageSrc}
+                        alt={file.name}
+                        className="max-h-52 max-w-[260px] object-contain"
+                      />
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={file.id}
+                    className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111419] px-2.5 py-1.5 text-xs text-[#cbd5e1]"
+                  >
+                    {file.type === "image" ? (
+                      <ImageIcon className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
+                    ) : (
+                      <FileText className="h-3.5 w-3.5 text-[#9aa1ad]" aria-hidden="true" />
+                    )}
+                    <span className="max-w-[160px] truncate">{file.name}</span>
+                  </div>
+                );
+              })}
             </div>
           ) : null}
           <p className="whitespace-pre-wrap break-words">{message.content}</p>

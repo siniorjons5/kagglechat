@@ -326,6 +326,10 @@ export interface StreamExternalChatParams {
   providerType: ServerProviderType;
   model: string;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
+  currentImages?: Array<{
+    base64: string;
+    dataUrl: string;
+  }>;
   systemPrompt?: string;
   maxOutputTokens?: number;
   modelContextTokens?: number;
@@ -346,6 +350,9 @@ export interface StreamExternalChatParams {
  * - Uses minimal CORS-safe headers (ngrok-skip-browser-warning only on ngrok).
  * - Auto-detects model & protocol before sending if model is empty.
  * - Sends top-level `think: Boolean(enableThinking)` (default false) to Ollama.
+ * - Supports Vision images: pure base64 `images: [...]` on Ollama and
+ *   `content: [{ type: "text" }, { type: "image_url", image_url: { url } }]`
+ *   on OpenAI-compatible (attached only to the current user message).
  * - Handles both streaming (NDJSON / SSE) and non-streaming JSON responses,
  *   extracting both thinking/reasoning text and assistant reply content.
  */
@@ -399,16 +406,77 @@ export async function streamExternalChat(
     ? `${baseUrl}/v1/chat/completions`
     : `${baseUrl}/api/chat`;
   const enableThinking = Boolean(params.enableThinking);
+  const currentImages = (params.currentImages ?? []).filter(
+    (img) => Boolean(img.base64) || Boolean(img.dataUrl)
+  );
+  const hasCurrentImages = currentImages.length > 0;
+  const lastUserIndex = (() => {
+    for (let i = params.messages.length - 1; i >= 0; i -= 1) {
+      if (params.messages[i].role === "user") return i;
+    }
+    return -1;
+  })();
 
-  const formattedMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
+  type OllamaMessage = {
+    role: "system" | "user" | "assistant";
+    content: string;
+    images?: string[];
+  };
+  type OpenAIContentPart =
+    | { type: "text"; text: string }
+    | { type: "image_url"; image_url: { url: string } };
+  type OpenAIMessage = {
+    role: "system" | "user" | "assistant";
+    content: string | OpenAIContentPart[];
+  };
+
+  const formattedOllamaMessages: OllamaMessage[] = [];
+  const formattedOpenAIMessages: OpenAIMessage[] = [];
+
   if (params.systemPrompt && params.systemPrompt.trim()) {
-    formattedMessages.push({
-      role: "system",
-      content: params.systemPrompt.trim(),
-    });
+    const sysText = params.systemPrompt.trim();
+    formattedOllamaMessages.push({ role: "system", content: sysText });
+    formattedOpenAIMessages.push({ role: "system", content: sysText });
   }
-  for (const m of params.messages) {
-    formattedMessages.push({ role: m.role, content: m.content });
+
+  for (let i = 0; i < params.messages.length; i += 1) {
+    const m = params.messages[i];
+    const isLatestUserWithImages =
+      hasCurrentImages && i === lastUserIndex && m.role === "user";
+
+    if (isLatestUserWithImages) {
+      const promptText = m.content.trim() || "این عکس را بررسی و توضیح بده.";
+      const base64List = currentImages
+        .map((img) => {
+          const raw = img.base64 || img.dataUrl;
+          const idx = raw.indexOf(",");
+          return raw.startsWith("data:") && idx >= 0 ? raw.slice(idx + 1) : raw;
+        })
+        .filter(Boolean);
+
+      formattedOllamaMessages.push({
+        role: "user",
+        content: promptText,
+        ...(base64List.length > 0 ? { images: base64List } : {}),
+      });
+
+      const contentParts: OpenAIContentPart[] = [
+        { type: "text", text: promptText },
+        ...currentImages
+          .filter((img) => Boolean(img.dataUrl))
+          .map((img) => ({
+            type: "image_url" as const,
+            image_url: { url: img.dataUrl },
+          })),
+      ];
+      formattedOpenAIMessages.push({
+        role: "user",
+        content: contentParts,
+      });
+    } else {
+      formattedOllamaMessages.push({ role: m.role, content: m.content });
+      formattedOpenAIMessages.push({ role: m.role, content: m.content });
+    }
   }
 
   const ollamaOptions: Record<string, number> = {};
@@ -431,7 +499,7 @@ export async function streamExternalChat(
   const bodyPayload = isOpenAI
     ? {
         model,
-        messages: formattedMessages,
+        messages: formattedOpenAIMessages,
         stream: useStreaming,
         ...(maxTokensForOpenAI !== undefined
           ? { max_tokens: maxTokensForOpenAI }
@@ -442,7 +510,7 @@ export async function streamExternalChat(
       }
     : {
         model,
-        messages: formattedMessages,
+        messages: formattedOllamaMessages,
         stream: useStreaming,
         think: enableThinking,
         ...(Object.keys(ollamaOptions).length > 0

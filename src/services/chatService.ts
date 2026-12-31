@@ -53,11 +53,31 @@ export async function sendChatStream(params: SendChatStreamParams): Promise<void
       params.activeServer.activeModel?.trim() ||
       params.activeServer.model?.trim() ||
       "";
+    const currentImages = (params.attachments ?? [])
+      .filter((att) => att.type === "image" && (att.data || att.previewUrl))
+      .map((att) => {
+        const mime = att.mimeType || "image/png";
+        const rawDataUrl =
+          att.previewUrl || (att.data ? `data:${mime};base64,${att.data}` : "");
+        const commaIdx = rawDataUrl.indexOf(",");
+        const pureBase64 =
+          att.data ||
+          (rawDataUrl.startsWith("data:") && commaIdx >= 0
+            ? rawDataUrl.slice(commaIdx + 1)
+            : rawDataUrl);
+        return {
+          base64: pureBase64,
+          dataUrl: rawDataUrl,
+        };
+      })
+      .filter((img) => Boolean(img.base64) || Boolean(img.dataUrl));
+
     await streamExternalChat({
       endpoint: params.activeServer.endpoint,
       providerType: params.activeServer.providerType,
       model: resolvedModel,
       messages: params.messages,
+      currentImages: currentImages.length > 0 ? currentImages : undefined,
       systemPrompt:
         params.systemPrompt || params.settings.systemPrompt || undefined,
       maxOutputTokens,

@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
 import { RESPONSE_LENGTH_PRESETS } from "../config/defaults.ts";
@@ -34,6 +35,7 @@ interface ChatInputProps {
 
 const MAX_TEXTAREA_HEIGHT = 180;
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+const DEFAULT_IMAGE_PROMPT = "این عکس را بررسی و توضیح بده.";
 
 function classifyAttachment(file: File): "image" | "pdf" | "text" {
   if (file.type.startsWith("image/")) return "image";
@@ -47,6 +49,21 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function readFileAsDataUrl(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve(typeof reader.result === "string" ? reader.result : undefined);
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
+}
+
+function stripDataUrlPrefix(dataUrl: string): string {
+  const commaIdx = dataUrl.indexOf(",");
+  return commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
 }
 
 export function ChatInput({
@@ -67,6 +84,7 @@ export function ChatInput({
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -75,9 +93,7 @@ export function ChatInput({
     el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT)}px`;
   }, [value]);
 
-  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files ?? []);
-    event.target.value = "";
+  const appendFiles = async (files: File[]) => {
     if (files.length === 0) return;
 
     setUploadError("");
@@ -96,22 +112,21 @@ export function ChatInput({
           : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
       let previewUrl: string | undefined;
+      let data: string | undefined;
       if (type === "image") {
-        previewUrl = await new Promise<string | undefined>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            resolve(typeof reader.result === "string" ? reader.result : undefined);
-          reader.onerror = () => resolve(undefined);
-          reader.readAsDataURL(file);
-        });
+        previewUrl = await readFileAsDataUrl(file);
+        if (previewUrl) {
+          data = stripDataUrlPrefix(previewUrl);
+        }
       }
 
       additions.push({
         id,
-        name: file.name,
-        mimeType: file.type || "application/octet-stream",
+        name: file.name || (type === "image" ? `image-${Date.now()}.png` : "file"),
+        mimeType: file.type || (type === "image" ? "image/png" : "application/octet-stream"),
         type,
         size: file.size,
+        data,
         previewUrl,
       });
     }
@@ -121,24 +136,49 @@ export function ChatInput({
     }
   };
 
+  const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    await appendFiles(files);
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(event.clipboardData?.items ?? []);
+    const imageFiles: File[] = [];
+    for (const item of items) {
+      if (item.kind === "file" && item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          imageFiles.push(file);
+        }
+      }
+    }
+    if (imageFiles.length > 0) {
+      event.preventDefault();
+      void appendFiles(imageFiles);
+    }
+  };
+
   const removeAttachment = (id: string) => {
     setAttachments((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const hasImageAttachments = attachments.some((item) => item.type === "image" && (item.data || item.previewUrl));
   const estimatedInputTokens = value.trim() ? estimateTokens(value) : 0;
   const isOverInputLimit =
     maxInputTokens > 0 && estimatedInputTokens > maxInputTokens;
 
   const submit = () => {
     const trimmed = value.trim();
-    if (!trimmed || isStreaming) return;
+    if ((!trimmed && !hasImageAttachments) || isStreaming) return;
     if (isOverInputLimit) {
       setUploadError(
         `طول پیام ورودی (~${estimatedInputTokens} tok) از سقف تعیین‌شده (${maxInputTokens} tok) بیشتر است.`
       );
       return;
     }
-    onSend(trimmed, attachments.length > 0 ? attachments : undefined);
+    const textToSend = trimmed || DEFAULT_IMAGE_PROMPT;
+    onSend(textToSend, attachments.length > 0 ? attachments : undefined);
     setValue("");
     setAttachments([]);
     setUploadError("");
@@ -159,7 +199,7 @@ export function ChatInput({
     }
   };
 
-  const canSend = value.trim().length > 0 && !isStreaming && !isOverInputLimit;
+  const canSend = (value.trim().length > 0 || hasImageAttachments) && !isStreaming && !isOverInputLimit;
 
   return (
     <div className="shrink-0 bg-gradient-to-t from-[#0c0e11] via-[#0c0e11] to-transparent px-4 pb-4 pt-2 sm:px-6 sm:pb-5">
@@ -176,7 +216,7 @@ export function ChatInput({
                     <img
                       src={file.previewUrl}
                       alt={file.name}
-                      className="h-7 w-7 rounded-md object-cover"
+                      className="h-12 w-12 shrink-0 rounded-lg border border-white/[0.08] object-cover"
                     />
                   ) : file.type === "image" ? (
                     <ImageIcon className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
@@ -215,6 +255,7 @@ export function ChatInput({
               value={value}
               onChange={(e) => setValue(e.target.value)}
               onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
               placeholder="پیام خود را بنویسید..."
               aria-label="متن پیام"
               className="chat-scroll max-h-[180px] min-h-[42px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] leading-7 text-[#f1f5f9] placeholder:text-[#6b7280] focus:outline-none"
@@ -250,6 +291,24 @@ export function ChatInput({
 
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
             <div className="flex items-center gap-1.5">
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                onChange={(e) => void handleFileChange(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium text-[#9aa1ad] transition-colors hover:bg-white/[0.06] hover:text-[#f1f5f9]"
+                title="پیوست عکس (PNG، JPG، WebP، GIF) یا Ctrl+V"
+              >
+                <ImageIcon className="h-3.5 w-3.5 text-teal-300/90" aria-hidden="true" />
+                <span>عکس</span>
+              </button>
+
               <input
                 ref={fileInputRef}
                 type="file"
@@ -345,10 +404,12 @@ export function ChatInput({
         {uploadError ? (
           <p className="mt-1.5 text-center text-xs text-rose-300">{uploadError}</p>
         ) : (
-          <div className="mt-2 flex items-center justify-center gap-2 text-[11.5px] text-[#666e7d]">
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[#666e7d]">
             <span>ارسال با Enter</span>
             <span aria-hidden="true">·</span>
             <span>خط جدید با Shift+Enter</span>
+            <span aria-hidden="true">·</span>
+            <span>چسباندن عکس با Ctrl+V</span>
           </div>
         )}
       </div>
