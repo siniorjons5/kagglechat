@@ -7,6 +7,7 @@ import type {
   ChatSettings,
   GlobalMemoryItem,
   PerChatSettings,
+  StreamMetrics,
 } from "../types/chat.ts";
 import type { ServerProfile } from "../types/workspace.ts";
 import {
@@ -82,11 +83,14 @@ export function useChat() {
   const streamMetaRef = useRef<{
     sendStartedAt: number;
     firstTokenAt: number | null;
+    deltaCount: number;
     accumulatedText: string;
     accumulatedThinking: string;
+    serverMetrics?: StreamMetrics;
   }>({
     sendStartedAt: 0,
     firstTokenAt: null,
+    deltaCount: 0,
     accumulatedText: "",
     accumulatedThinking: "",
   });
@@ -114,12 +118,35 @@ export function useChat() {
     }
     const finalMs = timer.stop();
     const meta = streamMetaRef.current;
-    const tokenCount = estimateTokens(meta.accumulatedText);
-    const generationMs =
-      meta.firstTokenAt !== null
-        ? Math.max(80, performance.now() - meta.firstTokenAt)
+    const elapsedTotalMs =
+      meta.sendStartedAt > 0
+        ? Math.max(finalMs, performance.now() - meta.sendStartedAt)
         : finalMs;
-    const tokensPerSec = calculateTokensPerSec(tokenCount, generationMs);
+    const serverMetrics = meta.serverMetrics;
+    const hasExactEval =
+      typeof serverMetrics?.evalCount === "number" &&
+      serverMetrics.evalCount > 0 &&
+      typeof serverMetrics?.evalDurationNs === "number" &&
+      serverMetrics.evalDurationNs > 0;
+    const durationMs =
+      typeof serverMetrics?.totalDurationNs === "number" &&
+      serverMetrics.totalDurationNs > 0
+        ? serverMetrics.totalDurationNs / 1e6
+        : elapsedTotalMs;
+    const tokenCount = hasExactEval
+      ? serverMetrics!.evalCount!
+      : estimateTokens(meta.accumulatedText);
+    const tokensPerSec = hasExactEval
+      ? serverMetrics!.evalCount! / (serverMetrics!.evalDurationNs! / 1e9)
+      : calculateTokensPerSec(
+          tokenCount,
+          meta.deltaCount > 1 &&
+            meta.firstTokenAt !== null &&
+            elapsedTotalMs - (meta.firstTokenAt - meta.sendStartedAt) >= 50
+            ? elapsedTotalMs - (meta.firstTokenAt - meta.sendStartedAt)
+            : elapsedTotalMs
+        );
+    const metricsSource = hasExactEval ? "server" : "estimated";
 
     setIsStreaming(false);
     setMessages((prev) =>
@@ -128,9 +155,10 @@ export function useChat() {
           ? {
               ...msg,
               isStreaming: false,
-              durationMs: finalMs,
+              durationMs,
               tokenCount,
               tokensPerSec,
+              metricsSource,
             }
           : msg
       )
@@ -179,8 +207,10 @@ export function useChat() {
       streamMetaRef.current = {
         sendStartedAt: performance.now(),
         firstTokenAt: null,
+        deltaCount: 0,
         accumulatedText: "",
         accumulatedThinking: "",
+        serverMetrics: undefined,
       };
 
       setMessages((prev) => [...prev, userMessage, assistantPlaceholder]);
@@ -194,25 +224,63 @@ export function useChat() {
       const finalizeAssistant = (patch?: Partial<ChatMessage>) => {
         if (finalized) return;
         finalized = true;
-        const durationMs = timer.stop();
+        const stoppedMs = timer.stop();
         const meta = streamMetaRef.current;
+        const clientTotalMs =
+          meta.sendStartedAt > 0
+            ? Math.max(stoppedMs, performance.now() - meta.sendStartedAt)
+            : stoppedMs;
+        const serverMetrics = meta.serverMetrics;
+        const hasServerTotal =
+          typeof serverMetrics?.totalDurationNs === "number" &&
+          serverMetrics.totalDurationNs > 0;
+        const durationMs = hasServerTotal
+          ? serverMetrics!.totalDurationNs! / 1e6
+          : clientTotalMs;
+
         const finalContent =
           typeof patch?.content === "string"
             ? patch.content
             : meta.accumulatedText;
         const isError = Boolean(patch?.error);
-        const tokenCount = isError ? 0 : estimateTokens(finalContent);
         const firstTokenMs =
           meta.firstTokenAt !== null
-            ? Math.max(1, meta.firstTokenAt - meta.sendStartedAt)
+            ? Math.max(0, meta.firstTokenAt - meta.sendStartedAt)
             : undefined;
-        const generationMs =
-          meta.firstTokenAt !== null
-            ? Math.max(80, durationMs - (firstTokenMs ?? 0))
-            : durationMs;
-        const tokensPerSec = isError
-          ? undefined
-          : calculateTokensPerSec(tokenCount, generationMs);
+
+        const hasExactServerEval =
+          !isError &&
+          typeof serverMetrics?.evalCount === "number" &&
+          serverMetrics.evalCount > 0 &&
+          typeof serverMetrics?.evalDurationNs === "number" &&
+          serverMetrics.evalDurationNs > 0;
+
+        let tokenCount: number | undefined;
+        let tokensPerSec: number | undefined;
+        let metricsSource: "server" | "estimated" | undefined;
+
+        if (!isError) {
+          if (hasExactServerEval) {
+            tokenCount = serverMetrics!.evalCount!;
+            tokensPerSec =
+              serverMetrics!.evalCount! / (serverMetrics!.evalDurationNs! / 1e9);
+            metricsSource = "server";
+          } else {
+            tokenCount = estimateTokens(finalContent);
+            const streamGenMs =
+              meta.deltaCount > 1 && firstTokenMs !== undefined
+                ? clientTotalMs - firstTokenMs
+                : 0;
+            // For non-streaming / single-chunk replies (or ultra-short deltas),
+            // use full request-to-body-end time and suppress tok/s below 0.05s.
+            const effectiveMs =
+              meta.deltaCount > 1 && streamGenMs >= 50
+                ? streamGenMs
+                : clientTotalMs;
+            tokensPerSec = calculateTokensPerSec(tokenCount, effectiveMs);
+            metricsSource = "estimated";
+          }
+        }
 
         setIsStreaming(false);
         if (abortControllerRef.current === abortController) {
@@ -227,8 +295,9 @@ export function useChat() {
                   isStreaming: false,
                   durationMs,
                   firstTokenMs,
-                  tokenCount: isError ? undefined : tokenCount,
+                  tokenCount,
                   tokensPerSec,
+                  metricsSource,
                 }
               : msg
           )
@@ -253,7 +322,12 @@ export function useChat() {
           attachments: options.attachments,
           signal: abortController.signal,
           onEvent: (event) => {
-            if (event.type === "thinking") {
+            if (event.type === "metrics") {
+              streamMetaRef.current.serverMetrics = {
+                ...streamMetaRef.current.serverMetrics,
+                ...event.metrics,
+              };
+            } else if (event.type === "thinking") {
               streamMetaRef.current.accumulatedThinking += event.text;
               setMessages((prev) =>
                 prev.map((msg) =>
@@ -270,15 +344,16 @@ export function useChat() {
               if (streamMetaRef.current.firstTokenAt === null) {
                 streamMetaRef.current.firstTokenAt = now;
               }
+              streamMetaRef.current.deltaCount += 1;
               streamMetaRef.current.accumulatedText += event.text;
               const liveTokens = estimateTokens(
                 streamMetaRef.current.accumulatedText
               );
-              const genElapsed = Math.max(
-                80,
-                now - streamMetaRef.current.firstTokenAt
-              );
-              const liveTps = calculateTokensPerSec(liveTokens, genElapsed);
+              const genElapsed = now - streamMetaRef.current.firstTokenAt;
+              const liveTps =
+                streamMetaRef.current.deltaCount > 1 && genElapsed >= 50
+                  ? calculateTokensPerSec(liveTokens, genElapsed)
+                  : undefined;
 
               setMessages((prev) =>
                 prev.map((msg) =>
@@ -288,6 +363,7 @@ export function useChat() {
                         content: streamMetaRef.current.accumulatedText,
                         tokenCount: liveTokens,
                         tokensPerSec: liveTps,
+                        metricsSource: "estimated",
                       }
                     : msg
                 )

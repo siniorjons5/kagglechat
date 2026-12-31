@@ -190,24 +190,40 @@ export function MessageBubble({ message }: MessageBubbleProps) {
               dir="ltr"
               className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-[#7a8290]"
             >
-              {typeof message.tokensPerSec === "number" && message.tokensPerSec > 0 ? (
-                <span title="سرعت تقریبی تولید توکن">
-                  ~{message.tokensPerSec.toFixed(1)} tok/s
-                </span>
-              ) : null}
-
-              {typeof message.durationMs === "number" &&
-              typeof message.tokensPerSec === "number" &&
+              {typeof message.tokensPerSec === "number" &&
+              Number.isFinite(message.tokensPerSec) &&
               message.tokensPerSec > 0 ? (
-                <span className="text-white/[0.18]" aria-hidden="true">
-                  ·
+                <span
+                  title={
+                    message.metricsSource === "server"
+                      ? `سرعت دقیق سرور Ollama${typeof message.tokenCount === "number" ? ` (${message.tokenCount} tok)` : ""}`
+                      : "سرعت تقریبی تولید توکن"
+                  }
+                >
+                  {message.metricsSource === "server" ? "" : "~"}
+                  {message.tokensPerSec.toFixed(1)} tok/s
+                </span>
+              ) : !message.isStreaming && typeof message.durationMs === "number" ? (
+                <span title="زمان پاسخ کمتر از 0.05 ثانیه بود یا آمار تولید در دسترس نیست">
+                  -- tok/s
                 </span>
               ) : null}
 
               {typeof message.durationMs === "number" ? (
-                <span title={`زمان کل: ${formatMilliseconds(message.durationMs)}`}>
-                  {formatSeconds(message.durationMs)}
-                </span>
+                <>
+                  <span className="text-white/[0.18]" aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    title={
+                      message.metricsSource === "server"
+                        ? `زمان دقیق سرور: ${formatMilliseconds(message.durationMs)}`
+                        : `زمان کل: ${formatMilliseconds(message.durationMs)}`
+                    }
+                  >
+                    {formatSeconds(message.durationMs)}
+                  </span>
+                </>
               ) : null}
             </div>
           </div>

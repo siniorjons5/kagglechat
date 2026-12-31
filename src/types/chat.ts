@@ -16,6 +16,12 @@ export interface SourceCitation {
   title?: string;
 }
 
+export interface StreamMetrics {
+  evalCount?: number;
+  evalDurationNs?: number;
+  totalDurationNs?: number;
+}
+
 export interface GlobalMemoryItem {
   id: string;
   content: string;
@@ -72,6 +78,7 @@ export interface ChatMessage {
   firstTokenMs?: number;
   tokenCount?: number;
   tokensPerSec?: number;
+  metricsSource?: "server" | "estimated";
   sources?: SourceCitation[];
   attachments?: ChatAttachment[];
   error?: boolean;
@@ -81,6 +88,7 @@ export interface ChatMessage {
 export type StreamEvent =
   | { type: "delta"; text: string }
   | { type: "thinking"; text: string }
+  | { type: "metrics"; metrics: StreamMetrics }
   | { type: "sources"; sources: SourceCitation[] }
   | { type: "done" }
   | { type: "error"; message: string };

@@ -1,4 +1,4 @@
-import type { StreamEvent } from "../types/chat.ts";
+import type { StreamEvent, StreamMetrics } from "../types/chat.ts";
 import type { ServerCategory, ServerProviderType } from "../types/workspace.ts";
 
 const KNOWN_ENDPOINT_SUFFIXES = [
@@ -75,6 +75,41 @@ function truncateErrorBody(text: string, max = 400): string {
   const clean = text.replace(/\s+/g, " ").trim();
   if (!clean) return "";
   return clean.length > max ? `${clean.slice(0, max)}...` : clean;
+}
+
+function extractOllamaMetrics(payload: {
+  eval_count?: unknown;
+  eval_duration?: unknown;
+  total_duration?: unknown;
+}): StreamMetrics | null {
+  const evalCount =
+    typeof payload.eval_count === "number" &&
+    Number.isFinite(payload.eval_count) &&
+    payload.eval_count > 0
+      ? payload.eval_count
+      : undefined;
+  const evalDurationNs =
+    typeof payload.eval_duration === "number" &&
+    Number.isFinite(payload.eval_duration) &&
+    payload.eval_duration > 0
+      ? payload.eval_duration
+      : undefined;
+  const totalDurationNs =
+    typeof payload.total_duration === "number" &&
+    Number.isFinite(payload.total_duration) &&
+    payload.total_duration > 0
+      ? payload.total_duration
+      : undefined;
+
+  if (
+    evalCount === undefined &&
+    evalDurationNs === undefined &&
+    totalDurationNs === undefined
+  ) {
+    return null;
+  }
+
+  return { evalCount, evalDurationNs, totalDurationNs };
 }
 
 async function fetchJsonProbe(
@@ -445,6 +480,9 @@ export async function streamExternalChat(
         }>;
         message?: { content?: string; thinking?: string };
         response?: string;
+        eval_count?: unknown;
+        eval_duration?: unknown;
+        total_duration?: unknown;
         error?: string | { message?: string };
       };
       if (json.error) {
@@ -454,6 +492,10 @@ export async function streamExternalChat(
             : json.error.message || JSON.stringify(json.error);
         params.onEvent({ type: "error", message: `خطای سرور: ${errMsg}` });
         return;
+      }
+      const metrics = !isOpenAI ? extractOllamaMetrics(json) : null;
+      if (metrics) {
+        params.onEvent({ type: "metrics", metrics });
       }
       const thinking = isOpenAI
         ? (json.choices?.[0]?.message?.reasoning_content ?? "")
@@ -515,6 +557,9 @@ export async function streamExternalChat(
         }>;
         message?: { content?: string; thinking?: string };
         response?: string;
+        eval_count?: unknown;
+        eval_duration?: unknown;
+        total_duration?: unknown;
         done?: boolean;
         error?: string | { message?: string };
       };
@@ -550,6 +595,10 @@ export async function streamExternalChat(
       }
 
       if (parsed.done === true && !doneEmitted) {
+        const metrics = !isOpenAI ? extractOllamaMetrics(parsed) : null;
+        if (metrics) {
+          params.onEvent({ type: "metrics", metrics });
+        }
         doneEmitted = true;
         params.onEvent({ type: "done" });
       }

@@ -34,10 +34,11 @@ export function estimateTokens(text: string): number {
 export function calculateTokensPerSec(
   tokenCount: number,
   durationMs: number
-): number {
-  if (tokenCount <= 0 || durationMs <= 0) return 0;
-  const seconds = Math.max(0.05, durationMs / 1000);
-  return tokenCount / seconds;
+): number | undefined {
+  if (tokenCount <= 0 || !Number.isFinite(durationMs) || durationMs < 50) {
+    return undefined;
+  }
+  return tokenCount / (durationMs / 1000);
 }
 
 export function useResponseTimer() {
